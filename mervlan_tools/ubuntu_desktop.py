@@ -43,8 +43,10 @@ def create_entry(kind, acknowledged):
     launcher = core.TOOLS / 'launch-gui.sh'
     if not os.access(launcher, os.X_OK):
         raise core.Refusal('The extracted launcher must be executable.')
+    icon = core.TOOLS / 'mervlan_tools/assets/service-link.png'
+    icon_name = field(str(icon)) if icon.is_file() else 'applications-development'
     content = ('[Desktop Entry]\nType=Application\nName=MerVLAN Tools\n'
-               f'Exec={exec_path(launcher)}\nIcon=applications-development\n'
+               f'Exec={exec_path(launcher)}\nIcon={icon_name}\n'
                'Terminal=false\nCategories=Utility;\n')
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = folder / ENTRY_NAME

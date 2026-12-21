@@ -2106,10 +2106,13 @@ class Window(QMainWindow):
 def launch(repo=None,profile=None,remote=False,local=False):
     import sys
     from .workspace_gui import WorkspaceController
-    app=QApplication.instance() or QApplication([]); app.setStyle('Fusion'); app.setStyleSheet(STYLE)
+    from .desktop import application_icon, windows_app_id
     if sys.platform == 'win32':
-        from .desktop import application_icon
-        app.setWindowIcon(application_icon())
+        windows_app_id()
+    app=QApplication.instance() or QApplication([]); app.setStyle('Fusion'); app.setStyleSheet(STYLE)
+    app.setWindowIcon(application_icon())
+    if sys.platform.startswith('linux'):
+        app.setDesktopFileName('mervlan-tools-portable')
     # The controller owns exit decisions during window replacement.
     app_log.watch_desktop(app)
     app.setQuitOnLastWindowClosed(False)

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Real server fixtures in shared remote tests already explicitly skip Windows.
 names = [
+    'test_icon022',
     'test_windows_client',
     'test_runtime_selection',
     'test_windows_startup',

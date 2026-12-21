@@ -1,5 +1,11 @@
 # Changes
 
+## v0.022
+
+- Service Link now identifies the Windows application, portable EXE, Ubuntu
+  desktop windows, shortcuts and autostart entries.
+- The [editable SVG](mervlan_tools/assets/service-link.svg) and [build instructions](mervlan_tools/assets/README.md) are included.
+
 ## v0.021
 
 First repository candidate for the desktop toolkit. Includes deployment,

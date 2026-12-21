@@ -1,4 +1,4 @@
-# Deploying from v0.021
+# Deploying from v0.022
 
 1. Load devices, select a pinned target and compare. **Modified and
    missing** is the default view. **Select modified** selects visible

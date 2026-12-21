@@ -13,9 +13,26 @@ from PySide6.QtWidgets import QFileDialog
 from . import core
 
 
+def windows_app_id():
+    """Keep the Windows taskbar from grouping the source launcher with Python."""
+    import ctypes
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            ctypes.c_wchar_p('MerVLAN.Tools.Desktop'))
+    except (AttributeError, OSError):
+        pass
+
+
 def application_icon():
+    import sys
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QStyle
-    return QApplication.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+    suffix = 'ico' if sys.platform == 'win32' else 'png'
+    path = core.TOOLS / 'mervlan_tools' / 'assets' / f'service-link.{suffix}'
+    icon = QIcon(str(path))
+    if icon.isNull():
+        return QApplication.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+    return icon
 
 
 class PatchExport:

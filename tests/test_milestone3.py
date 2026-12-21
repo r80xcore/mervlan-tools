@@ -287,7 +287,7 @@ class UbuntuDesktopTests(unittest.TestCase):
                 self.assertEqual(shortcut.read_bytes(), launch.read_bytes())
                 with self.assertRaises(core.Refusal):
                     ubuntu_desktop.create_entry('autostart', True)
-                self.assertIn('Icon=applications-development', launch.read_text())
+                self.assertIn(f'Icon={core.TOOLS}/mervlan_tools/assets/service-link.png', launch.read_text())
                 if shutil.which('desktop-file-validate'):
                     subprocess.run(['desktop-file-validate', launch], check=True)
 
