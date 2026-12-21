@@ -1,0 +1,21 @@
+name: Toolkit checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -r requirements-gui.txt detect-secrets==1.5.0
+      - name: Check tracked files for secrets without online verification
+        run: |
+          .venv/bin/detect-secrets scan --no-verify > "$RUNNER_TEMP/scan.json"
+          .venv/bin/python -c 'import json,sys; sys.exit(bool(json.load(open(sys.argv[1]))["results"]))' "$RUNNER_TEMP/scan.json"
+      - name: Run offline toolkit fixtures
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .venv/bin/python -m unittest discover -s tests -v

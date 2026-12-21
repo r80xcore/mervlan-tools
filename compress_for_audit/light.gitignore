@@ -1,0 +1,277 @@
+# MerVLAN Light audit policy. Git patterns, independent of repository ignores.
+# Deny repository-root material by default; admit project paths explicitly.
+/*
+
+# Intentional root-level repository files.
+!/.gitattributes
+!/.gitignore
+!/AGENTS.md
+!/LICENSE
+!/README.md
+!/changelog.txt
+!/install.sh
+!/mervlan.asp
+!/uninstall.sh
+
+# Approved GitHub metadata.
+!/.github/
+/.github/*
+!/.github/FUNDING.yml
+
+# Production shell libraries and scripts, plus the repair manifest.
+!/functions/
+/functions/*
+!/functions/*.sh
+!/functions/update_mervlan_repair.manifest
+/functions/wireless_backhaul.sh
+
+# Production settings libraries and the canonical shipped defaults.
+!/settings/
+/settings/*
+!/settings/*.sh
+!/settings/settings.json
+
+# Production shell templates.
+!/templates/
+/templates/*
+!/templates/*.sh
+
+# WebUI source assets. Settings and vendored assets are restricted below.
+!/www/
+/www/*
+!/www/*.html
+!/www/*.css
+!/www/*.js
+!/www/settings/
+/www/settings/*
+!/www/settings/loading_actions.json
+!/www/vendor/
+/www/vendor/*
+!/www/vendor/THIRD_PARTY_LICENSES.md
+!/www/vendor/github-markdown-dark.css
+!/www/vendor/marked.umd.js
+/www/tmp/
+/www/.ssh/
+/www/settings/hardware_profiles.json
+
+# Approved documentation source and diagrams.
+!/docs/
+/docs/*
+!/docs/HELP.md
+!/docs/diagrams-src/
+/docs/diagrams-src/*
+!/docs/diagrams-src/*.mmd
+!/docs/diagrams/
+/docs/diagrams/*
+!/docs/diagrams/*.svg
+!/docs/images/
+/docs/images/*
+!/docs/images/*.svg
+!/docs/images/*.png
+
+# Developer reference files admitted by exact path or source class.
+!/dev-tools/
+/dev-tools/*
+!/dev-tools/README.md
+!/dev-tools/RULES.md
+!/dev-tools/agent-context.json
+!/dev-tools/agent-rules/
+/dev-tools/agent-rules/*
+!/dev-tools/agent-rules/*.md
+!/dev-tools/docs/
+/dev-tools/docs/*
+!/dev-tools/docs/*.md
+
+# Developer test source. Generated output and nested directories stay denied.
+!/dev-tools/tests/
+/dev-tools/tests/*
+!/dev-tools/tests/README.md
+!/dev-tools/tests/local/
+/dev-tools/tests/local/*
+!/dev-tools/tests/local/*.sh
+!/dev-tools/tests/local/*.mjs
+!/dev-tools/tests/local/*.py
+!/dev-tools/tests/local/README.md
+# Existing fixture directories; RC2 fixture source classes are restricted below.
+!/dev-tools/tests/local/fixtures/
+!/dev-tools/tests/local/fixtures/p0_frozen/
+!/dev-tools/tests/local/fixtures/p0_frozen/README.md
+!/dev-tools/tests/local/fixtures/p0_frozen/AUDIT_MANIFEST/
+!/dev-tools/tests/local/fixtures/p0_frozen/AUDIT_MANIFEST/*.json
+!/dev-tools/tests/local/fixtures/p0_frozen/independent_evidence/
+!/dev-tools/tests/local/fixtures/p0_frozen/independent_evidence/*.md
+!/dev-tools/tests/local/fixtures/p0_frozen/independent_evidence/*.py
+!/dev-tools/tests/local/fixtures/p0_frozen/independent_evidence/*.txt
+!/dev-tools/tests/router/
+/dev-tools/tests/router/*
+!/dev-tools/tests/router/README.md
+!/dev-tools/tests/router/mervlan_selftest.sh
+!/dev-tools/tests/specs/
+/dev-tools/tests/specs/*
+!/dev-tools/tests/specs/*.md
+
+# Exact approved safety tools and area readmes.
+!/dev-tools/safety/
+/dev-tools/safety/*
+!/dev-tools/safety/README.md
+!/dev-tools/safety/mervlan_live_test_guard.sh
+/dev-tools/safety/observe_wan_native_main.ps1
+!/dev-tools/evidence/
+/dev-tools/evidence/*
+!/dev-tools/evidence/README.md
+!/dev-tools/to-do/
+/dev-tools/to-do/*
+!/dev-tools/to-do/README.md
+!/dev-tools/to-do/06-rc1-stabilization-p0-p5-and-p2-cleanup.md
+
+# Current/future nested production source directories and source classes.
+!/functions/**/
+!/functions/**/*.sh
+/functions/wireless_backhaul.sh
+!/settings/**/
+!/settings/**/*.sh
+!/templates/**/
+!/templates/**/*.sh
+!/www/**/
+!/www/**/*.html
+!/www/**/*.css
+!/www/**/*.js
+/www/settings/hardware_profiles.json
+
+# RC2 tools, tests, and experiment source. Reopen directories, then admit
+# source classes; mandatory generated/private exclusions follow below.
+!/tools/
+/tools/**
+!/tools/**/
+!/tools/**/*.sh
+!/tools/**/*.py
+!/tools/**/*.md
+!/tools/**/*.gitignore
+!/dev-tools/tests/local/*.md
+/dev-tools/tests/local/fixtures/**
+!/dev-tools/tests/local/fixtures/**/
+!/dev-tools/tests/local/fixtures/**/*.sh
+!/dev-tools/tests/local/fixtures/**/*.py
+!/dev-tools/tests/local/fixtures/**/*.mjs
+!/dev-tools/tests/local/fixtures/**/*.md
+!/dev-tools/tests/local/fixtures/**/*.json
+!/dev-tools/tests/local/fixtures/**/*.txt
+!/dev-tools/tests/local/fixtures/**/*.sha256
+# Light experiment context: area/revision/review folders only (three levels).
+# Positive admissions prevent arbitrary inventories, artifacts and fixture code
+# from entering Light. Detailed experiment material belongs in Full diagnostic.
+!/dev-tools/experiments/
+/dev-tools/experiments/**
+!/dev-tools/experiments/*/
+!/dev-tools/experiments/*/*.md
+!/dev-tools/experiments/*/source-identities.json
+!/dev-tools/experiments/*/source.sha256
+!/dev-tools/experiments/*/*-source.sha256
+!/dev-tools/experiments/*/trust-generation.sha256
+!/dev-tools/experiments/*/SOURCE_SHA256.txt
+!/dev-tools/experiments/*/FINAL_SHA256.txt
+!/dev-tools/experiments/*/R1_SOURCE_SHA256.txt
+!/dev-tools/experiments/*/*/
+!/dev-tools/experiments/*/*/*.md
+!/dev-tools/experiments/*/*/source-identities.json
+!/dev-tools/experiments/*/*/source.sha256
+!/dev-tools/experiments/*/*/*-source.sha256
+!/dev-tools/experiments/*/*/trust-generation.sha256
+!/dev-tools/experiments/*/*/SOURCE_SHA256.txt
+!/dev-tools/experiments/*/*/FINAL_SHA256.txt
+!/dev-tools/experiments/*/*/R1_SOURCE_SHA256.txt
+!/dev-tools/experiments/*/*/*/
+!/dev-tools/experiments/*/*/*/*.md
+!/dev-tools/experiments/*/*/*/source-identities.json
+!/dev-tools/experiments/*/*/*/source.sha256
+!/dev-tools/experiments/*/*/*/*-source.sha256
+!/dev-tools/experiments/*/*/*/trust-generation.sha256
+!/dev-tools/experiments/*/*/*/SOURCE_SHA256.txt
+!/dev-tools/experiments/*/*/*/FINAL_SHA256.txt
+!/dev-tools/experiments/*/*/*/R1_SOURCE_SHA256.txt
+
+# Local credentials remain private.
+/dev-tools/mervlan_ssh_credentials.md
+
+# Only the root developer guide is admitted; nested agent files stay local.
+**/AGENTS.md
+!/AGENTS.md
+
+# Mandatory exclusions: no later admissions. These directories are pruned.
+_frozen_sources
+.codex-attachments
+.codex-remote-attachments
+.git
+.ssh
+__pycache__
+node_modules
+.pytest_cache
+.cache
+.tmp
+tmp
+backup
+backups
+raw
+raw-*
+evidence
+!/dev-tools/evidence/
+/dev-tools/evidence/*
+!/dev-tools/evidence/README.md
+*.zip
+*.ZIP
+*.log
+*.pyc
+*.bak
+*.tmp
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*credentials*
+*credential*
+token
+tokens
+token.*
+tokens.*
+secret
+secrets
+secret.*
+secrets.*
+*.local
+*.local.*
+*.private
+*.private.*
+
+# Additional conventional authentication and private local configuration names.
+.aws
+.gnupg
+.netrc
+.npmrc
+.pypirc
+auth.json
+auth.*.json
+*password*
+*passwd*
+*_token
+*_token.*
+*-token.*
+*_secret*
+*.ppk
+*.kdbx
+id_dsa*
+id_ecdsa*
+
+# Generated experiment execution trees and cloned source are not Light source.
+# No trailing slash: also exclude a fixture symlink named source/runs.
+/dev-tools/experiments/**/runs
+/dev-tools/experiments/**/source
+/dev-tools/experiments/**/safety
+/dev-tools/experiments/**/focused-matrix-cases
+/dev-tools/experiments/**/provider-edge-cases*
+
+# Approved connection metadata (addresses and external key paths only).
+!/dev-tools/mervlan_ssh_credentials.md
