@@ -19,8 +19,10 @@ MAX_FILES = 12
 MAX_BYTES = 4 * 1024 * 1024
 RECEIPT = re.compile(r'(backup|stage|restore|live)-[a-z0-9_]{8}')
 
-# Fixed allowlist from the selected RC3 control-plane manifest. A dirty
-# worktree can supply candidate bytes but cannot expand this path mapping.
+# MerVLAN control-plane file list (GPLv3), adapted for this toolkit's
+# Python allowlist in v0.021 (2026-12-21). See the upstream repair script
+# https://github.com/r80xcore/mervlan/blob/main/functions/update_mervlan_repair.sh
+# A dirty checkout can supply candidate bytes but cannot expand this mapping.
 CONTRACT = """
 0644 changelog.txt
 0644 mervlan.asp
