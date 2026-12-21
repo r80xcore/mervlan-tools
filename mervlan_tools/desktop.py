@@ -7,16 +7,15 @@ never pass server paths into native Windows file dialogs.
 import os
 import shutil
 from PySide6.QtCore import QSettings, QUrl, QProcess
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog
 
 from . import core
 
 
 def application_icon():
-    # Bundled client presentation asset, not an operational-host path.
-    from pathlib import Path
-    return QIcon(str(Path(__file__).parent / 'assets' / 'mervlan.ico'))
+    from PySide6.QtWidgets import QApplication, QStyle
+    return QApplication.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
 
 
 class PatchExport:

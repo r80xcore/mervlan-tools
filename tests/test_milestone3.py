@@ -287,7 +287,7 @@ class UbuntuDesktopTests(unittest.TestCase):
                 self.assertEqual(shortcut.read_bytes(), launch.read_bytes())
                 with self.assertRaises(core.Refusal):
                     ubuntu_desktop.create_entry('autostart', True)
-                self.assertIn('mervlan.png', launch.read_text())
+                self.assertIn('Icon=applications-development', launch.read_text())
                 if shutil.which('desktop-file-validate'):
                     subprocess.run(['desktop-file-validate', launch], check=True)
 
@@ -299,9 +299,6 @@ class UbuntuDesktopTests(unittest.TestCase):
             launcher = root / 'launch-gui.sh'
             launcher.write_text('#!/bin/sh\n' + 'touch "$(dirname "$0")/started"\n')
             launcher.chmod(0o755)
-            icon = root / 'mervlan_tools/assets/mervlan.png'
-            icon.parent.mkdir(parents=True)
-            shutil.copyfile(core.TOOLS / 'mervlan_tools/assets/mervlan.png', icon)
             with patch.object(core, 'TOOLS', root), patch.dict(os.environ, {'XDG_DATA_HOME': temp}):
                 entry = ubuntu_desktop.create_entry('shortcut', True)
             subprocess.run(['gio', 'launch', entry['path']], cwd='/tmp', check=True, timeout=10)

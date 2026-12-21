@@ -41,11 +41,10 @@ def create_entry(kind, acknowledged):
     if not folder.is_absolute():
         raise core.Refusal('The XDG desktop directory must be absolute.')
     launcher = core.TOOLS / 'launch-gui.sh'
-    icon = core.TOOLS / 'mervlan_tools/assets/mervlan.png'
-    if not os.access(launcher, os.X_OK) or not icon.is_file():
-        raise core.Refusal('The extracted executable launcher and bundled icon are required.')
+    if not os.access(launcher, os.X_OK):
+        raise core.Refusal('The extracted launcher must be executable.')
     content = ('[Desktop Entry]\nType=Application\nName=MerVLAN Tools\n'
-               f'Exec={exec_path(launcher)}\nIcon={field(str(icon))}\n'
+               f'Exec={exec_path(launcher)}\nIcon=applications-development\n'
                'Terminal=false\nCategories=Utility;\n')
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = folder / ENTRY_NAME

@@ -73,7 +73,7 @@ All operational paths across the GUI boundary are strings, not local `Path` obje
 
 ## D1 — Windows launch boundary
 
-Windows entry points always use the existing shared remote GUI; native CLI/GUI operations and headless server entry point are refused on Windows. The desktop adapter loads only a bundled client icon. Windows OpenSSH subprocesses run without a console window; strict host pinning, request bounds and protocol semantics are unchanged. Linux operational core remains authoritative. No new remote capability, service, installer or autostart. See WINDOWS-PORTABLE.md for actual native build and qualification requirements.
+Windows entry points always use the existing shared remote GUI; native CLI/GUI operations and headless server entry point are refused on Windows. The desktop adapter uses a standard Qt style icon. Windows OpenSSH subprocesses run without a console window; strict host pinning, request bounds and protocol semantics are unchanged. Linux operational core remains authoritative. No new remote capability, service, installer or autostart. See WINDOWS-PORTABLE.md for actual native build and qualification requirements.
 
 ## v0.005-A1 — router identity guide (read-only remote)
 

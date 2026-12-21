@@ -21,3 +21,26 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: .venv/bin/python -m unittest discover -s tests -v
+
+  development-source:
+    if: github.event_name == 'push' && github.repository == 'r80xcore/mervlan-tools' && github.ref == 'refs/tags/v0.021'
+    needs: fixtures
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Package tagged development source
+        run: |
+          git archive --format=zip --prefix=MerVLAN-Tools-v0.021/ -o MerVLAN-Tools-v0.021-source.zip HEAD
+          sha256sum MerVLAN-Tools-v0.021-source.zip > SHA256SUMS
+      - name: Publish development prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.021 --verify-tag --prerelease \
+            --title "MerVLAN Tools v0.021 · Development only" \
+            --notes "For MerVLAN development and maintenance only. Regular users should not install or run this toolkit. Live operations can replace router files and interrupt network access. GPLv3 source only. No end-user support." \
+            MerVLAN-Tools-v0.021-source.zip SHA256SUMS
