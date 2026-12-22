@@ -1,7 +1,7 @@
 # MerVLAN Tools
 
 > [!WARNING]
-> **Development only · v0.022. Regular users should not install or run this toolkit.**
+> **Development only · v0.023. Regular users should not install or run this toolkit.**
 > For normal installation and everyday use, follow the [MerVLAN documentation](https://github.com/r80xcore/mervlan#readme).
 
 I use this toolkit to develop, test and maintain MerVLAN. It is intended only
@@ -26,7 +26,7 @@ desktop and CLI. The router does not need this toolkit installed.
 
 ## Start in a development environment
 
-Use matching v0.022 source trees on both computers. Keep the toolkit separate
+Use matching v0.023 source trees on both computers. Keep the toolkit separate
 from the MerVLAN checkout. Start with read-only permissions.
 
 ### Ubuntu

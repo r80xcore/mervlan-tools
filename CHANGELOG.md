@@ -1,5 +1,12 @@
 # Changes
 
+## v0.023
+
+- Fixed staging on ASUS routers with non-sticky, root-owned `/tmp`.
+- Staging creates a missing private scratch folder and verifies it on each
+  request. Refusals identify directory, ownership, metadata or space issues.
+- Update the Ubuntu toolkit path and reconnect before retrying deployment.
+
 ## v0.022
 
 - Service Link now identifies the Windows application, portable EXE, Ubuntu

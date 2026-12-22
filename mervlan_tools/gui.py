@@ -1415,7 +1415,7 @@ class Window(QMainWindow):
                         if not available else 'Compare the selected pinned router and review the plan.'
                         if not selected or self.deploy_review is None else 'Back up originals first.'
                         if op == 'deployment.stage' and self.deploy_receipt is None else
-                        'Requires an owned mode-0700 /tmp/mervlan-tools directory on the selected router.'
+                        'Creates /tmp/mervlan-tools privately if missing. Existing folders must belong to the SSH account and have mode 0700.'
                         if op == 'deployment.stage' else 'Verify private copies on Ubuntu.')
                 control.setEnabled(not busy and ready and available)
             self.deploy_tree.setEnabled(not busy)

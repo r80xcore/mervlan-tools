@@ -1,4 +1,4 @@
-# Deploying from v0.022
+# Deploying from v0.023
 
 1. Load devices, select a pinned target and compare. **Modified and
    missing** is the default view. **Select modified** selects visible
@@ -79,10 +79,15 @@ sh tools.sh deployment list
 ```
 
 Staging revalidates the plan and verifies the backup before writing a unique
-scratch directory. It requires a real root-owned sticky `/tmp` and an existing
-mode-0700 `/tmp/mervlan-tools` owned by the authenticated account, plus usable
-router metadata and space tools. The toolkit leaves an absent or unsafe scratch
-root untouched. It records intended paths before SSH writes, uses exclusive
+scratch directory. It accepts a real root-owned `/tmp` with owner access, including
+ASUS mode `0777` and Linux mode `1777`. The first staging request creates
+`/tmp/mervlan-tools` privately if absent. Existing directories must be real,
+owned by the authenticated account and mode `0700`. The toolkit never changes
+permissions on existing directories. Each SSH request enters the directory,
+checks its ownership, mode and physical location via `/proc/self/cwd`, and
+uses relative staging paths so a rename cannot redirect a write.
+The router must provide numeric metadata, readlink and sufficient free space
+including a 128 KiB reserve. It records intended paths before SSH writes, uses exclusive
 file creation, and verifies content and metadata by readback. The stage inputs
 are limited to 12 files and 4 MiB including original and candidate content,
 with a 2 MiB limit per file. Staged scratch files remain available for review.
@@ -115,8 +120,8 @@ replayed automatically.
 Comparison uses numeric `ls -lnd` metadata when `stat` is unavailable.
 The fixed served path is resolved only to a MerVLAN WebUI directory already
 recognized by the retained deployment workflow. The comparison and write
-rechecks bind that physical path. Scratch requires an existing approved
-owned `/tmp/mervlan-tools` directory. Missing host trust, unsupported
+rechecks bind that physical path. Live deployment and restore use the same private
+staging checks described above. Missing host trust, unsupported
 installed dependency identities, unverifiable paths and active MerVLAN
 maintenance can block the operation. The native adapter is pinned to the
 reference `pre_v0.53.30-main` Repair bootstrap and JSON library. Native

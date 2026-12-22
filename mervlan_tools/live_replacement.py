@@ -140,6 +140,8 @@ def transaction_script(run, files, node_id=None):
     settings_checks = settings_validation(files, node_id)
     if node_id is not None and not re.fullmatch(r'(?:10|[1-9])', node_id):
         raise core.Refusal('Invalid expected node identity.')
+    # SCRATCH_GUARD enters and validates the private root before the transaction.
+    run = './' + run.rsplit('/', 1)[1]
     repair = REPAIR if node_id is None else f'{run}/{dep.MAX_FILES}'
     initial = f'tk_run={run}\ntk_repair={repair}\ntk_json={JSON_LIB}\ntk_node={node_id or ""}\n'
     return (SCRATCH_GUARD + INSPECT + initial + GUARD + 'tk_phase=prepare\n' + prechecks + settings_checks

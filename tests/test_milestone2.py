@@ -17,7 +17,7 @@ from mervlan_tools import artifact_transfer as transfer, core, deployment as dep
 from mervlan_tools import live_replacement as live
 from mervlan_tools.backend import LocalBackend
 from mervlan_tools.deployment_fixture import FixtureRouter
-from mervlan_tools.deployment_transport import INSPECT, RouterFiles, metadata
+from mervlan_tools.deployment_transport import INSPECT, RouterFiles, metadata, scratch_error
 from mervlan_tools.remote_session import Session
 from test_remote_session import HELLO, frames, request
 
@@ -249,26 +249,42 @@ class MilestoneTwo(unittest.TestCase):
     def test_scratch_shell_writes_only_unique_owned_fixture(self):
         base = self.root.parent / 'router-tmp'
         base.mkdir()
-        base.chmod(0o1777)
+        base.chmod(0o777)
         router = object.__new__(RouterFiles)
         shell = ['busybox', 'sh'] if shutil.which('busybox') else ['/bin/sh']
 
+        prefix = 'stat() { return 1; }\n'
         def fixed_shell(script, data=None, limit=65536, refusal_code=None):
             # Redirect the absolute remote paths into a disposable fixture.
-            script = script.replace('/tmp', str(base)).replace('1777 0', f'1777 {os.getuid()}')
+            script = prefix + script.replace('/tmp', str(base))
+            script = script.replace('[ "$3" = 0 ]', f'[ "$3" = {os.getuid()} ]')
             result = subprocess.run(shell, input=script.encode(), capture_output=True) if data is None else (
                 subprocess.run([*shell, '-c', script], input=data, capture_output=True))
             if result.returncode and result.returncode == refusal_code:
-                raise core.Refusal('Scratch test admission refused.')
+                raise core.Refusal(scratch_error(result.stdout))
             if result.returncode:
                 raise OSError(result.stderr.decode())
             return result.stdout
 
         router._request = fixed_shell
         run = '/tmp/mervlan-tools/stage-' + '1' * 32
-        with self.assertRaises(core.Refusal):
-            router.start_stage(run, 10)
         scratch = base / 'mervlan-tools'
+        first = '/tmp/mervlan-tools/stage-' + '0' * 32
+        router.start_stage(first, 10)
+        self.assertEqual(stat.S_IMODE(scratch.stat().st_mode), 0o700)
+        with self.assertRaisesRegex(core.Refusal, 'unique'):
+            router.start_stage(first, 10)
+        # On non-sticky tmp, swapping the name after the guard must not
+        # redirect a write to an unrelated directory.
+        prefix += 'mv_after_guard() { mv "$root" "$root.old"; mkdir "$root"; }\n'
+        def raced(script, data=None, **kw):
+            return fixed_shell(script.replace('set -C', 'mv_after_guard; set -C'), data, **kw)
+        router._request = raced
+        router.stage_file(first, 0, b'original')
+        self.assertEqual(list(scratch.iterdir()), [])
+        self.assertEqual((base / 'mervlan-tools.old' / Path(first).name / '0').read_bytes(), b'original')
+        router._request = fixed_shell
+        scratch.rmdir()
         unrelated = self.root.parent / 'unrelated'
         unrelated.mkdir()
         scratch.symlink_to(unrelated, target_is_directory=True)
@@ -276,7 +292,11 @@ class MilestoneTwo(unittest.TestCase):
             router.start_stage(run, 10)
         self.assertEqual(list(unrelated.iterdir()), [])
         scratch.unlink()
-        scratch.mkdir(mode=0o700)
+        scratch.mkdir(mode=0o755)
+        with self.assertRaisesRegex(core.Refusal, '0700'):
+            router.start_stage(run, 10)
+        self.assertEqual(stat.S_IMODE(scratch.stat().st_mode), 0o755)
+        scratch.chmod(0o700)
         router.start_stage(run, 10)
         destination = router.stage_file(run, 0, b'data')
         row = router.inspect([destination])[destination]
@@ -285,6 +305,26 @@ class MilestoneTwo(unittest.TestCase):
         with self.assertRaises(OSError):
             router.stage_file(run, 0, b'overwrite')
         self.assertEqual(router.read(destination, row), b'data')
+        # Test stat and BusyBox df fallback with a wrapped device name.
+        prefix = '''df() {
+    [ "$1" = -k ] || return 1
+    printf '%s\\n' 'Filesystem blocks Used Available Capacity Mounted' 'device' '1000 990 10 99% /tmp'
+}
+'''
+        base.chmod(0o1777)
+        with self.assertRaisesRegex(core.Refusal, '10 KiB available, 129 KiB required'):
+            router.start_stage(first, 10)
+        prefix = 'df() { return 1; }\n'
+        with self.assertRaisesRegex(core.Refusal, 'with df'):
+            router.start_stage(first, 10)
+        prefix = ''
+        router.start_stage(first, 10)
+        base.chmod(0o755)
+        router.start_stage('/tmp/mervlan-tools/stage-' + '2' * 32, 10)
+        scratch.rename(base / 'detached')
+        with self.assertRaisesRegex(core.Refusal, 'missing'):
+            router.stage_file(first, 1, b'not written')
+        self.assertFalse(scratch.exists())
 
     def test_evidence_snapshot_refuses_link_members(self):
         from mervlan_tools import diagnostics
@@ -375,7 +415,7 @@ class MilestoneTwo(unittest.TestCase):
         scratch = fixture / 'scratch'
         base = fixture / 'mervlan'
         scratch.mkdir(mode=0o700, parents=True)
-        fixture.chmod(0o1777)
+        fixture.chmod(0o777)
         (base / 'functions').mkdir(parents=True)
         (base / 'settings').mkdir()
         (base / 'www').mkdir()
@@ -428,7 +468,7 @@ class MilestoneTwo(unittest.TestCase):
                       .replace('/tmp/var/wwwext/mervlan', str(physical))
                       .replace('-L /tmp ]', f'-L {fixture} ]').replace('-d /tmp ]', f'-d {fixture} ]')
                       .replace('path_metadata /tmp)', f'path_metadata {fixture})')
-                      .replace('1777 0', f'1777 {os.getuid()}')
+                      .replace('[ "$3" = 0 ]', f'[ "$3" = {os.getuid()} ]')
                       .replace(dep.CANONICAL, str(base)).replace(' "$uid" = 0 ', f' "$uid" = {os.getuid()} ')
                       .replace(live.REPAIR_SHA, dep.digest(bootstrap.read_bytes()))
                       .replace(live.DEFINITIONS_SHA, dep.digest(definitions.encode()))

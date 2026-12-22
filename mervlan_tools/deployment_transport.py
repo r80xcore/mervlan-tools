@@ -71,7 +71,7 @@ inspect() {
         physical=$p
     fi
     parent=${p%/*}
-    while [ -n "$parent" ]; do
+    while [ -n "$parent" ] && [ "$parent" != . ]; do
         [ ! -L "$parent" ] || { protected_path linked-parent; return; }
         [ -d "$parent" ] && [ -r "$parent" ] && [ -x "$parent" ] ||
             { protected_path unavailable-parent; return; }
@@ -142,22 +142,74 @@ inspect() {
 }
 '''
 
-SCRATCH_GUARD = METADATA + r'''
+# A router may have a non-sticky /tmp. Never use an absolute scratch path
+# for a payload. Pin the directory as the working directory on each request
+# and verify that directory itself before touching any private files.
+SCRATCH_SETUP = METADATA + r'''
 set -eu
-[ ! -L /tmp ] && [ -d /tmp ] || exit 1
-scratch_metadata=$(path_metadata /tmp) || exit 1
-set -- $scratch_metadata
-[ "${2#0} $3" = "1777 0" ] || exit 1
-uid=$(awk '$1 == "Uid:" { if ($3 == $5 && $3 ~ /^[0-9]+$/) print $3 }' /proc/self/status)
-[ -n "$uid" ] || exit 1
+scratch_fail() {
+    printf 'scratch %s\n' "$1"
+    exit 78
+}
 scratch_owned() {
     [ ! -L "$1" ] && [ -d "$1" ] || return 1
     owner_record=$(path_metadata "$1") || return 1
     set -- $owner_record
-    [ "${2#0} $3" = "700 $uid" ]
+    [ "$#" = 5 ] && [ "${2#0} $3" = "700 $uid" ]
 }
-scratch_owned /tmp/mervlan-tools || exit 1
+[ ! -L /tmp ] && [ -d /tmp ] || scratch_fail tmp-type
+scratch_metadata=$(path_metadata /tmp) || scratch_fail tmp-metadata
+set -- $scratch_metadata
+[ "$#" = 5 ] || scratch_fail tmp-metadata
+[ "$3" = 0 ] || scratch_fail tmp-owner
+case "${2#0}" in 7[0-7][0-7]|17[0-7][0-7]) ;; *) scratch_fail tmp-mode;; esac
+uid=$(awk '$1 == "Uid:" { if ($3 == $5 && $3 ~ /^[0-9]+$/) print $3 }' /proc/self/status) || scratch_fail uid
+[ -n "$uid" ] || scratch_fail uid
+scratch_enter() {
+    root=/tmp/mervlan-tools
+    if [ "$1" = create ] && [ ! -e "$root" ] && [ ! -L "$root" ]; then
+        (umask 077; mkdir "$root") || [ -d "$root" ] || scratch_fail mkdir
+    fi
+    [ ! -L "$root" ] && [ -d "$root" ] || scratch_fail type
+    cd -P "$root" || scratch_fail enter
+    scratch_owned . || scratch_fail private
+    [ ! -L "$root" ] && [ "$(readlink /proc/self/cwd)" = "$root" ] || scratch_fail cwd
+}
 '''
+
+SCRATCH_GUARD = SCRATCH_SETUP + 'scratch_enter existing\n'
+
+SCRATCH_ERRORS = {
+    'tmp-type': '/tmp must be a real directory, not a link.',
+    'tmp-metadata': 'Cannot read /tmp metadata with stat or numeric ls.',
+    'tmp-owner': '/tmp is not owned by root.',
+    'tmp-mode': 'Unexpected /tmp permissions. Expected 07xx or 17xx.',
+    'uid': 'Cannot verify the effective router account in /proc/self/status.',
+    'mkdir': 'Cannot create /tmp/mervlan-tools. Check router permissions and free space.',
+    'type': '/tmp/mervlan-tools is missing, a link or not a directory.',
+    'enter': 'Cannot enter /tmp/mervlan-tools.',
+    'private': 'Cannot verify /tmp/mervlan-tools as owned by the SSH account with mode 0700.',
+    'cwd': 'Scratch directory moved or readlink could not confirm /proc/self/cwd.',
+    'space': 'Cannot determine available scratch space with df.',
+    'run': 'Cannot create or verify the unique private stage directory.',
+}
+
+
+def scratch_error(output):
+    reason = output.decode('ascii', errors='replace').strip()
+    space = re.fullmatch(r'scratch space ([0-9]{1,16}) ([0-9]{1,16})', reason)
+    if space:
+        return f'Insufficient scratch space. {space[1]} KiB available, {space[2]} KiB required.'
+    return SCRATCH_ERRORS.get(reason.removeprefix('scratch '), 'Router could not verify the private staging area.')
+
+
+def access_path(path):
+    if not path.startswith(SCRATCH + '/'):
+        return path
+    relative = path[len(SCRATCH) + 1:]
+    if not re.fullmatch(r'stage-[0-9a-f]{32}/[0-9]+', relative):
+        raise core.Refusal('Invalid tool-owned scratch path.')
+    return './' + relative
 
 
 def metadata(line):
@@ -218,7 +270,7 @@ class RouterFiles:
             except (subprocess.TimeoutExpired, core.Refusal) as exc:
                 raise OSError('Router response timed out or exceeded its limit.') from exc
         if code and code == refusal_code:
-            raise core.Refusal('Scratch admission refused: expected an owned 0700 /tmp/mervlan-tools, safe /tmp, usable metadata tools and sufficient free space.')
+            raise core.Refusal('Scratch admission refused. ' + scratch_error(output))
         if code:
             raise OSError('Pinned router request did not complete successfully.')
         return output
@@ -228,7 +280,9 @@ class RouterFiles:
             return {}
         try:
             suffix = ' version' if include_versions else ''
-            script = INSPECT + '\n'.join('inspect ' + shlex.quote(p) + suffix for p in destinations) + '\n'
+            paths = [access_path(p) for p in destinations]
+            guard = SCRATCH_GUARD if any(p.startswith('./') for p in paths) else ''
+            script = guard + INSPECT + '\n'.join('inspect ' + shlex.quote(p) + suffix for p in paths) + '\n'
             lines = self._request(script).decode('ascii').splitlines()
         except (OSError, UnicodeError):
             lines = []
@@ -237,10 +291,12 @@ class RouterFiles:
         return dict(zip(destinations, map(metadata, lines)))
 
     def read(self, path, expected):
-        q = shlex.quote(path)
+        local_path = access_path(path)
+        q = shlex.quote(local_path)
+        guard = SCRATCH_GUARD if local_path != path else ""
         # Compare metadata on the router immediately before reading, and
         # verify exact bytes on the operational host even if the file races.
-        script = INSPECT + f'''
+        script = guard + INSPECT + f'''
 set -- $(inspect {q})
 [ "$1" = file ] && [ "$2" = {expected['size']} ] &&
     [ "$3" = {shlex.quote(expected['sha256'])} ] || exit 1
@@ -254,24 +310,25 @@ set -- $(inspect {q})
             if path != PUBLIC or physical not in (PUBLIC, PUBLIC_PHYSICAL):
                 raise core.Refusal('Invalid reviewed public WebUI destination.')
             script += f'[ "${{8:-}}" = {shlex.quote(physical)} ] || exit 1\n'
-        script += f'head -c {expected["size"] + 1} {shlex.quote(physical or path)}\n'
+        script += f'head -c {expected["size"] + 1} {shlex.quote(physical or local_path)}\n'
         return self._request(script, limit=FILE_LIMIT + 2)
 
     def start_stage(self, run, size):
         if not valid_run(run):
             raise core.Refusal('Invalid tool-owned scratch destination.')
-        script = "if ! (\n" + SCRATCH_GUARD + f'''
-space=$(df -Pk {SCRATCH}) || exit 1
-available=$(printf '%s\n' "$space" | awk 'NR == 2 {{print $4}}') || exit 1
-case "$available" in ''|*[!0-9]*) exit 1;; esac
-[ "$available" -ge {(size + 1023) // 1024 + 128} ]
-); then exit 78; fi
-set -eu
-{SCRATCH_GUARD}
+        self.owner = None
+        required = (size + 1023) // 1024 + 128
+        local_run = './' + PurePosixPath(run).name
+        script = SCRATCH_SETUP + f'''
+scratch_enter create
+space=$(df -Pk . 2>/dev/null || df -k .) || scratch_fail space
+available=$(printf '%s\\n' "$space" | awk 'NR > 1 && NF >= 5 && $(NF-1) ~ /^[0-9]+%$/ {{ print $(NF-2) }}') || scratch_fail space
+case "$available" in ''|*[!0-9]*) scratch_fail space;; esac
+[ "$available" -ge {required} ] || scratch_fail "space $available {required}"
 umask 077
-mkdir {run}
-scratch_owned {run}
-printf '%s\n' "$uid"
+mkdir {local_run} || scratch_fail run
+scratch_owned {local_run} || scratch_fail run
+printf '%s\\n' "$uid"
 '''
         owner = self._request(script, refusal_code=78).decode('ascii').strip()
         if not re.fullmatch(r'[0-9]{1,10}', owner):
@@ -284,10 +341,10 @@ printf '%s\n' "$uid"
             raise core.Refusal('Invalid tool-owned scratch destination.')
         path = str(PurePosixPath(run) / str(index))
         script = SCRATCH_GUARD + f'''
-scratch_owned {run}
+scratch_owned ./{PurePosixPath(run).name} || scratch_fail run
 umask 077
 set -C
-cat >{path}
+cat >{access_path(path)}
 '''
-        self._request(script, data)
+        self._request(script, data, refusal_code=78)
         return path

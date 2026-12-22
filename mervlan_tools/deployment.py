@@ -534,6 +534,8 @@ class Deployment:
                 write_new(path / f'file-{index}.json', encode(record['files'][-1]))
             else:
                 record['status'] = 'staged'
+        except core.Refusal as exc:
+            record.update(status='refused', reason=str(exc))
         except (OSError, ValueError):
             record['status'] = 'unknown'
         write_new(path / 'receipt.json', encode(record))
