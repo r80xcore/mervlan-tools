@@ -1,5 +1,11 @@
 # Changes
 
+## v0.024
+
+- Files & Deploy now lists the optional router selftest when present in the
+  workspace, including Git-ignored copies. Existing MAIN and node copies
+  can be backed up, replaced, verified and restored without running the test.
+
 ## v0.023
 
 - Fixed staging on ASUS routers with non-sticky, root-owned `/tmp`.

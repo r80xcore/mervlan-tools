@@ -47,6 +47,66 @@ class MilestoneTwo(unittest.TestCase):
             path.parent.mkdir(parents=True)
             dep.write_new(path, data)
 
+    def add_selftest(self):
+        driver = self.root / dep.SELFTEST
+        driver.parent.mkdir(parents=True)
+        driver.write_text('#!/bin/sh\n# mervlan_selftest.sh || version="0.72.11"\nexit 0\n')
+        target = self.router.path(dep.CANONICAL + '/' + dep.SELFTEST)
+        target.parent.mkdir(parents=True)
+        target.write_text('#!/bin/sh\nexit 1\n')
+        target.chmod(0o755)
+        return driver, target
+
+    def test_optional_selftest_driver(self):
+        from mervlan_tools import focused_tests, replacement_rehearsal as rehearsal
+        key = focused_tests.DRIVER
+        self.assertNotIn(key, [r['key'] for r in self.workflow.compare()['rows']])
+        driver, target = self.add_selftest()
+        (self.root / '.gitignore').write_text('dev-tools/\n')
+        other = driver.with_name('other.sh')
+        other.write_text('exit 0\n')
+        with self.assertRaises(core.Refusal):
+            dep.mapping('dev-tools/tests/router/other.sh')
+        result = self.workflow.compare(include_versions=True)
+        row, = [r for r in result['rows'] if r['key'].startswith('dev-tools/')]
+        self.assertEqual(row['destination'], dep.CANONICAL + '/' + key)
+        self.assertEqual(row['local']['version'], '0.72.11')
+        self.assertEqual(row['status'], 'changed')
+        self.assertIn('exit 0', self.workflow.diff(key)['diff'])
+        for role in ('MAIN', 'NODE1'):
+            live.verify_rows([row], role=role)
+        plan = self.workflow.plan('selected', [key])
+        backup = self.workflow.backup(plan, plan['id'])
+        stage = self.workflow.stage(plan, plan['id'], backup['id'])
+        self.assertEqual(stage['status'], 'staged')
+        self.assertEqual(self.router.path(stage['files'][0]['path']).read_bytes(), driver.read_bytes())
+        self.assertEqual(target.read_text(), '#!/bin/sh\nexit 1\n')
+        review = rehearsal.review(self.config, self.root, [key], ['MAIN','NODE1'])
+        self.assertFalse(review['main_only_files'])
+        driver.write_text('exit 2\n')
+        with self.assertRaises(core.Refusal):
+            self.workflow.revalidate(plan, plan['id'])
+        subprocess.run(['git', '-C', self.root, 'add', '-f', key], check=True)
+        self.assertIn(key, LocalBackend(str(self.root)).list_checkout_candidates(self.config))
+        target.unlink()
+        with self.assertRaises(core.Refusal):
+            live.verify_rows(self.workflow.compare([key])['rows'])
+
+    def test_unsafe_selftest_hidden_and_refused(self):
+        driver, _ = self.add_selftest()
+        self.workflow.protected = {driver}
+        def refused():
+            self.assertNotIn(dep.SELFTEST, [r['key'] for r in self.workflow.compare()['rows']])
+            with self.assertRaises(core.Refusal):
+                self.workflow.plan('selected', [dep.SELFTEST])
+        refused()
+        self.workflow.protected = set()
+        driver.write_bytes(b'not text\x00')
+        refused()
+        driver.unlink()
+        driver.symlink_to(self.root / 'install.sh')
+        refused()
+
     def test_compare_diff_alias_and_protection(self):
         result = self.workflow.compare([dep.PREVIEW, 'www/index.html', 'functions/save_settings.sh', 'changelog.txt'])
         rows = result['rows']
@@ -492,7 +552,19 @@ class MilestoneTwo(unittest.TestCase):
                          ['verified 0', 'complete'])
         self.assertEqual((served.read_bytes(), served.stat().st_mode & 0o777), (b'old\n', 0o640))
 
-        files = ['functions/hw_probe.sh', 'functions/mervlan_trunk.sh']
+        # Exercise the deeply nested driver with real BusyBox checks on MAIN and NODE.
+        driver = base / dep.SELFTEST
+        driver.parent.mkdir(parents=True)
+        driver.write_bytes(b'#!/bin/sh\nexit 1\n')
+        driver.chmod(0o755)
+        script = b'#!/bin/sh\nexit 0\n'
+        driver_entry = ({'destination': dep.mapping(dep.SELFTEST)[1], 'source': dep.SELFTEST},
+                        dep.describe(driver.read_bytes(), 0o755, os.getuid(), gid),
+                        dep.describe(script, 0o644, os.getuid(), gid), script)
+        self.assertEqual(attempt(8, *driver_entry).stdout.splitlines(), ['verified 0', 'complete'])
+        self.assertEqual(driver.read_bytes(), script)
+        self.assertEqual(stat.S_IMODE(driver.stat().st_mode), 0o755)
+        files = ['functions/hw_probe.sh', 'functions/mervlan_trunk.sh', dep.SELFTEST]
         candidate = b'#!/bin/sh\nexit 0\n'
         original = b'#!/bin/sh\nexit 1\n'
         node_rows = []
@@ -511,8 +583,8 @@ class MilestoneTwo(unittest.TestCase):
         self.assertEqual(attempt(6, *node_rows[0], node_id='2').stdout.splitlines(), ['refused admission'])
         staged_sync.rmdir()
         self.assertEqual(attempt(7, *node_rows[0], node_id='2', extra=node_rows[1:]).stdout.splitlines(),
-                         ['verified 0', 'verified 1', 'complete'])
-        self.assertEqual([(base / source).read_bytes() for source in files], [candidate] * 2)
+                         ['verified 0', 'verified 1', 'verified 2', 'complete'])
+        self.assertEqual([(base / source).read_bytes() for source in files], [candidate] * len(files))
 
     def test_contract_mismatch_blocks_new_plans(self):
         (self.root / dep.CONTRACT_PATH).write_bytes(b'format=3\n')
@@ -543,6 +615,7 @@ class MilestoneTwo(unittest.TestCase):
 
                     wait_worker()
                     window.show_router_targets({'targets': [self.router.target]})
+                    self.add_selftest()
                     window.compare_deployment()
                     wait_worker()
                     adapter.assert_called_once()
@@ -551,6 +624,10 @@ class MilestoneTwo(unittest.TestCase):
                     window.check_deployment_differences()
                     self.assertTrue(window.deploy_controls['deployment.plan'].isEnabled())
                     self.assertFalse(window.deploy_controls['deployment.stage'].isEnabled())
+                    window.deploy_filter.setText('selftest')
+                    visible = [item for item in window.deployment_rows() if not item.isHidden()]
+                    self.assertEqual([item.text(0) for item in visible], ['mervlan_selftest.sh'])
+                    self.assertIn(dep.SELFTEST, window.checked_deployment_keys())
                     window.deploy_filter.setText('public')
                     visible = [item for item in window.deployment_rows() if not item.isHidden()]
                     self.assertEqual(len(visible), 1)

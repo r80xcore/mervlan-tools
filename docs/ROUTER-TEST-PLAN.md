@@ -1,4 +1,4 @@
-# Test workflow in v0.023
+# Test workflow in v0.024
 
 ## Choose tests
 
@@ -79,7 +79,7 @@ recovery history, logs, network state and connectivity before another
 action. Verify actual wireless clients, intended VLAN placement, MAC Shield,
 and application behavior separately. Host checks cannot certify those.
 
-## v0.023 recovery and evidence
+## v0.024 recovery and evidence
 
 To check recovery alone, clear the test selection, choose wireless restart
 or reboot and use **Check recovery**. The Tests page always captures a starting

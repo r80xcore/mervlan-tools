@@ -383,8 +383,8 @@ class LocalBackend:
         files, _ = core.git(root, 'ls-files', '-z', '--', *MODES)
         tracked = set(files.split('\0'))
         operation = Deployment(config, root, None, protected)
-        return [key for key in sorted(tracked) if key in MODES
-                and operation._local(key, tracked)['state'] == 'file']
+        return [key for key in sorted(MODES)
+                if operation._local(key, tracked)['state'] == 'file']
 
     def _live_operation(self, config, role, alternate=None):
         from . import deployment

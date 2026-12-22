@@ -598,7 +598,7 @@ class Window(QMainWindow):
         if live['state'] == 'unknown':
             return 'The router did not return a usable observation for this path.'
         if row['local']['state'] != 'file':
-            return 'The checkout does not have a readable, tracked candidate.'
+            return 'The checkout does not have a readable, approved candidate.'
         return 'Router backup and staging require an eligible MAIN target.'
 
     def show_deployment_comparison(self, result, rehearsal=False):

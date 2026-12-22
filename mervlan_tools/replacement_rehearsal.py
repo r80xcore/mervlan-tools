@@ -27,7 +27,7 @@ functions/heal_event.sh functions/service-event-handler.sh functions/hw_probe.sh
 functions/mervlan_trunk.sh functions/mervlan_wan.sh functions/mac_refresh.sh
 functions/ssh_hostkey_probe.sh functions/settings_reconcile.sh
 templates/mervlan_templates.sh EMERG/mervlan_full_cleanup.sh
-""".split())
+""".split()) | {dep.SELFTEST}
 
 
 def local_only(config, root, protected=()):
@@ -39,7 +39,7 @@ def local_only(config, root, protected=()):
             return {path: {'state': 'absent'} for path in destinations}
 
     result = dep.Deployment(config, root, CheckoutOnly(), protected).compare(
-        [*dep.MODES, dep.PREVIEW], include_versions=True)
+        include_versions=True)
     result['rows'] = [row for row in result['rows'] if row['local']['state'] == 'file']
     for row in result['rows']:
         row['remote'] = {'state': 'unknown'}
@@ -63,7 +63,7 @@ def review(config, root, keys, roles, protected=(), *, restore_originals=False):
     for key in keys:
         row = inventory.get(key)
         if not row or row['local']['state'] != 'file':
-            raise core.Refusal('Each checked file must be a tracked, readable mapped checkout file.')
+            raise core.Refusal('Each checked file must be a readable, approved checkout file.')
         rows.append({field: row[field] for field in ('key', 'source', 'destination', 'local', 'mode')})
     if sum(row['local']['size'] for row in rows) > dep.MAX_BYTES:
         raise core.Refusal('Selected files exceed the rehearsal size limit.')

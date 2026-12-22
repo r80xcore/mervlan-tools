@@ -8,10 +8,9 @@ import tempfile
 from uuid import uuid4
 
 from . import core
-from .deployment import digest, regular
+from .deployment import SELFTEST as DRIVER, digest, regular
 
 LOCAL = 'dev-tools/tests/local/'
-DRIVER = 'dev-tools/tests/router/mervlan_selftest.sh'
 CASES = ('shell-syntax', 'action-lifecycle', 'client-refresh-contract', 'logging-polling',
          'mac-shield-lifecycle', 'nonce-uniqueness', 'owner-lock-contract', 'lock-publication',
          'action-parent-ownership', 'update-exclusivity', 'action-lock-failure',

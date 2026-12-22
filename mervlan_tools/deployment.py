@@ -88,7 +88,9 @@ CONTRACT_BYTES = ('format=2\ncohort=control-plane\n' + CONTRACT.lstrip()).encode
 LEGACY_MODES = {line[5:]: int(line[:4], 8) for line in CONTRACT.splitlines() if line}
 # Additional tracked runtime paths verified in the v0.53.30 main checkout.
 # Live settings and private state require their own workflows.
+SELFTEST = 'dev-tools/tests/router/mervlan_selftest.sh'
 MODES = {**LEGACY_MODES,
+         SELFTEST: 0o755,
          'EMERG/mervlan_full_cleanup.sh': 0o755,
          'functions/pull_node_logs.sh': 0o755,
          'functions/update_mervlan_manager.sh': 0o755,
@@ -330,10 +332,13 @@ class Deployment:
         self.live = False
 
     def _local(self, source, tracked, include_versions=False):
-        if source not in tracked or self.root / source in self.protected:
+        # Like Tests, allow this one optional driver in ignored dev-tools trees.
+        if (source != SELFTEST and source not in tracked) or self.root / source in self.protected:
             return {'state': 'protected'}
         try:
             metadata, data = regular(self.root, source)
+            if source == SELFTEST:
+                inspect_candidate_bytes(data)
             if include_versions:
                 head = data[:8192].decode('ascii', errors='replace')
                 if source.endswith('.sh'):
@@ -363,7 +368,12 @@ class Deployment:
             return {'state': 'protected'}
 
     def compare(self, keys=None, *, include_versions=False):
-        keys = [*MODES, PREVIEW] if keys is None else keys
+        optional = {}
+        if keys is None:
+            keys = [*MODES, PREVIEW]
+            optional[SELFTEST] = self._local(SELFTEST, set(), include_versions)
+            if optional[SELFTEST]['state'] != 'file':
+                keys.remove(SELFTEST)
         if (not isinstance(keys, list) or not keys or len(keys) > len(MODES) + 1
                 or any(not isinstance(key, str) for key in keys) or len(set(keys)) != len(keys)):
             raise core.Refusal('Choose distinct mapped files.')
@@ -376,7 +386,7 @@ class Deployment:
                   else self.router.inspect(destinations))
         rows = []
         for key, (source, destination) in zip(keys, mapped):
-            local = self._local(source, tracked, include_versions)
+            local = optional.get(source) or self._local(source, tracked, include_versions)
             if self.alternate and local['state'] == 'file':
                 local = {**local, 'size': len(self.alternate['data']), 'sha256': digest(self.alternate['data'])}
             live = remote[destination]

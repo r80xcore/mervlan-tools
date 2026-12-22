@@ -1,4 +1,4 @@
-# MerVLAN Tools v0.023 command reference
+# MerVLAN Tools v0.024 command reference
 
 MerVLAN Tools provides an interactive native terminal menu (`./tools.sh menu`),
 direct non-interactive CLI commands for scripting, a headless SSH session
@@ -26,7 +26,7 @@ Global options (must appear **before** the subcommand):
 
 | Option | Purpose |
 | --- | --- |
-| `--version` | Print toolkit version (`0.023`) and exit. |
+| `--version` | Print toolkit version (`0.024`) and exit. |
 | `--repo PATH` | Override the MerVLAN repository checkout for this native invocation only. Refused for `remote` and `gui --remote`. |
 | `--profile PATH` | Override the connection profile file for this native invocation only. Refused for `remote` and `gui --remote`. |
 
@@ -308,9 +308,9 @@ Note that `remote deployment` places `CONNECTION` **after** the deployment actio
 
 ---
 
-## GUI-only features in v0.023
+## GUI-only features in v0.024
 
-The following v0.023 operations are supported in the desktop GUI (native Ubuntu
+The following v0.024 operations are supported in the desktop GUI (native Ubuntu
 and companion with the matching connection permissions) and over
 `remote-session`, but do not currently have direct CLI subcommands:
 

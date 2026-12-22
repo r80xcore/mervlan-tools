@@ -1,4 +1,4 @@
-# Deploying from v0.023
+# Deploying from v0.024
 
 1. Load devices, select a pinned target and compare. **Modified and
    missing** is the default view. **Select modified** selects visible
@@ -32,6 +32,19 @@
    Sync alone can be started from Router Actions after reviewing device state.
    Never assume an interrupted operation failed to dispatch.
 
+## Updating the optional router selftest
+
+If the workspace contains `dev-tools/tests/router/mervlan_selftest.sh`,
+choose **Compare** and search for `selftest`. Use **All files** to see
+identical copies. This exact path is eligible even when Git ignores it.
+Review local edits before deploying. Other dev-tools files remain excluded.
+
+Live replacement requires an existing script at
+`/jffs/addons/mervlan/dev-tools/tests/router/mervlan_selftest.sh` on the
+selected MAIN or node. Replacement preserves permissions and does not run
+the test. Use the normal backup and restore controls. If you also select
+node sync, the installed MerVLAN sync script controls propagation.
+
 ## Advanced comparison and scratch staging
 
 
@@ -49,7 +62,7 @@ Canonical files are mapped beneath `/jffs/addons/mervlan/`. The installer
 copies `www/index.html` to the separate served path
 `/www/user/mervlan/index.html`. Use the separate **public/index.html** entry
 for a preview plan. Only pinned MAIN can create a plan, because the production
-maintenance workflow projects nodes from MAIN. Canonical scratch plans use the fixed tracked runtime mapping, exact source
+maintenance workflow projects nodes from MAIN. Canonical scratch plans use the approved runtime mapping, exact source
 hashes and complete original metadata or confirmed absence. The separate
 public preview workflow still requires its qualified maintenance manifest. Comparison can show matching content with unknown metadata
 on routers that lack a compatible `stat`. Such rows cannot enter a plan.

@@ -42,7 +42,8 @@ def check(root, protected):
         return b''
 
     tracked = {os.fsdecode(n) for n in git(root,'ls-files','-z','--cached').split(b'\0') if n}
-    mapped = set(dep.MODES)
+    # The optional selftest is checked separately from the static manifests.
+    mapped = set(dep.MODES) - {dep.SELFTEST}
     extra = {p for p in tracked-mapped if len(p)<220 and RUNTIME.fullmatch(p)
              and not re.search('credential|secret|private|password',p,re.I) and safe(p)}
     note('New tracked runtime candidates outside the deployment map', extra)
@@ -79,7 +80,7 @@ def check(root, protected):
     if not files:
         issues.append('Cannot identify the static Sync Nodes file list.')
     else:
-        expected = live.NODE_FILES | SYNC_ONLY
+        expected = (live.NODE_FILES - {dep.SELFTEST}) | SYNC_ONLY
         checks.append(f'Sync Nodes · {len(files)} static entries, {len(files & SYNC_ONLY)} expected sync-only paths')
         note('Missing from Sync Nodes',expected-files)
         added = files-expected

@@ -33,7 +33,7 @@ functions/mervlan_boot_wrap.sh functions/mervlan_manager.sh functions/mervlan_no
 functions/post_apply_worker.sh functions/collect_local_clients.sh functions/hw_probe.sh
 functions/mervlan_trunk.sh functions/mervlan_wan.sh functions/mac_refresh.sh
 functions/ssh_hostkey_probe.sh functions/settings_reconcile.sh templates/mervlan_templates.sh
-""".split())
+""".split()) | {dep.SELFTEST}
 MAX_BYTES = dep.MAX_BYTES
 REFUSALS = {
     'bootstrap': 'The router could not verify the maintenance bootstrap or its execution prerequisites.',
