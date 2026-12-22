@@ -42,7 +42,7 @@ This reads the exact saved entry again at confirmation. It refuses a disappeared
 entry or an existing toolkit pin. The companion uses the Ubuntu account's
 known-hosts file under the host configuration permission.
 
-## Reviewing findings in v0.024
+## Reviewing findings in v0.025
 
 The **Baseline** capture type collects a fresh snapshot. To use one as a
 reference, review the correct device and select **Mark known good**. Clear

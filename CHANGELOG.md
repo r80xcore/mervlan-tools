@@ -1,5 +1,11 @@
 # Changes
 
+## v0.025
+
+- Allow existing settings/lib_owner_lock.sh copies to be replaced on MAIN
+  and nodes. The pinned standalone Repair guard handles its own locking.
+- Explain which live replacement check failed. Version headers remain optional.
+
 ## v0.024
 
 - Files & Deploy now lists the optional router selftest when present in the

@@ -18,12 +18,12 @@ DEFINITIONS_SHA = '9f1f6db5e624bd9430150641f2098946f28bdd83c75d6ea8b0b4d66dcfc9c
 JSON_SHA = 'c780ee7d999a62dac7f072e21a77650ba279b69cdd3d22b1a4599612e9508ec5'  # pragma: allowlist secret
 EXCLUDED = frozenset(('install.sh', 'uninstall.sh', 'functions/update_mervlan_repair.sh',
                       'functions/mervlan_recover.sh', 'settings/lib_json.sh',
-                      'settings/lib_owner_lock.sh', 'settings/lib_maintenance_recovery.sh',
+                      'settings/lib_maintenance_recovery.sh',
                       'settings/lib_action_lock.sh'))
 # Existing members of the v0.53.30 Sync Nodes projection. Stateful settings
 # and dependencies of the live guard remain outside the generic file path.
 NODE_FILES = frozenset("""
-settings/var_settings.sh settings/log_settings.sh settings/lib_identity.sh
+settings/lib_owner_lock.sh settings/var_settings.sh settings/log_settings.sh settings/lib_identity.sh
 settings/lib_debug.sh settings/lib_ssh.sh settings/lib_ssh_trust.sh settings/lib_ssid_filter.sh
 settings/lib_stp.sh settings/lib_mervqt.sh settings/lib_node_jobs.sh settings/lib_action_ack.sh
 settings/lib_radio.sh settings/lib_update_state.sh settings/lib_node_reconcile.sh
@@ -77,9 +77,18 @@ def verify_rows(rows, *, role='MAIN'):
         key = row['key']
         source, dest = dep.mapping(key)
         remote = row['remote']
-        if (key in EXCLUDED or (role != 'MAIN' and key not in NODE_FILES) or (row['source'], row['destination']) != (source, dest)
-                or remote['state'] != 'file' or not {'uid', 'gid', 'mode'} <= remote.keys()):
-            raise core.Refusal(f'Live replacement needs an existing verified original and an eligible path: {key}.')
+        if key in EXCLUDED:
+            raise core.Refusal(f'Protected maintenance file. Use the MerVLAN Update workflow for {key}.')
+        if role != 'MAIN' and key not in NODE_FILES:
+            raise core.Refusal(f'Direct node replacement is unavailable for {key}.')
+        if (row['source'], row['destination']) != (source, dest):
+            raise core.Refusal(f'The reviewed deployment path does not match the mapping for {key}.')
+        if remote['state'] == 'absent':
+            raise core.Refusal(f'No installed original to back up on {role} for {key}.')
+        if remote['state'] != 'file':
+            raise core.Refusal(f"Cannot verify the original on {role} for {key} ({remote['state']}).")
+        if not {'uid', 'gid', 'mode'} <= remote.keys():
+            raise core.Refusal(f'Cannot verify ownership or permissions on {role} for {key}.')
         if key == dep.PREVIEW and remote.get('physical_path') not in (PUBLIC, PUBLIC_PHYSICAL):
             raise core.Refusal('The served index path has no verified physical destination.')
     if len({r['destination'] for r in rows}) != len(rows):

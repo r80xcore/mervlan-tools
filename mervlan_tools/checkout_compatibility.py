@@ -7,7 +7,7 @@ from . import core, deployment as dep, focused_tests as tests, live_replacement 
 from .workspace_inspection import git
 
 # Known intentional differences between full node synchronization and direct writes.
-SYNC_ONLY = {'settings/settings.json', 'settings/lib_json.sh', 'settings/lib_owner_lock.sh',
+SYNC_ONLY = {'settings/settings.json', 'settings/lib_json.sh',
              'settings/lib_action_lock.sh', 'settings/lib_maintenance_recovery.sh',
              'functions/heal_event.sh', 'functions/service-event-handler.sh',
              'EMERG/mervlan_full_cleanup.sh'}

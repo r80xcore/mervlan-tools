@@ -47,6 +47,28 @@ class MilestoneTwo(unittest.TestCase):
             path.parent.mkdir(parents=True)
             dep.write_new(path, data)
 
+    def test_unversioned_owner_lock_replacement(self):
+        key = 'settings/lib_owner_lock.sh'
+        path = self.root / key
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('#!/bin/sh\nowner() { return 0; }\n')
+        subprocess.run(['git', '-C', self.root, 'add', key], check=True)
+        target = self.router.path(dep.mapping(key)[1])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text('#!/bin/sh\nowner() { return 1; }\n')
+        row, = self.workflow.compare([key], include_versions=True)['rows']
+        self.assertNotIn('version', row['local'])
+        self.assertNotIn('version', row['remote'])
+        plan = self.workflow.plan('selected', [key])
+        for role in ('MAIN', 'NODE1'):
+            live.verify_rows(plan['rows'], role=role)
+        with self.assertRaisesRegex(core.Refusal, 'No installed original'):
+            live.verify_rows([{**row, 'remote': {'state': 'absent'}}])
+        with self.assertRaisesRegex(core.Refusal, 'ownership or permissions'):
+            live.verify_rows([{**row, 'remote': {'state': 'file'}}])
+        with self.assertRaisesRegex(core.Refusal, 'Protected maintenance'):
+            live.verify_rows(self.workflow.compare(['settings/lib_json.sh'])['rows'])
+
     def add_selftest(self):
         driver = self.root / dep.SELFTEST
         driver.parent.mkdir(parents=True)
@@ -564,7 +586,7 @@ class MilestoneTwo(unittest.TestCase):
         self.assertEqual(attempt(8, *driver_entry).stdout.splitlines(), ['verified 0', 'complete'])
         self.assertEqual(driver.read_bytes(), script)
         self.assertEqual(stat.S_IMODE(driver.stat().st_mode), 0o755)
-        files = ['functions/hw_probe.sh', 'functions/mervlan_trunk.sh', dep.SELFTEST]
+        files = ['functions/hw_probe.sh', 'functions/mervlan_trunk.sh', dep.SELFTEST, 'settings/lib_owner_lock.sh']
         candidate = b'#!/bin/sh\nexit 0\n'
         original = b'#!/bin/sh\nexit 1\n'
         node_rows = []
@@ -583,7 +605,7 @@ class MilestoneTwo(unittest.TestCase):
         self.assertEqual(attempt(6, *node_rows[0], node_id='2').stdout.splitlines(), ['refused admission'])
         staged_sync.rmdir()
         self.assertEqual(attempt(7, *node_rows[0], node_id='2', extra=node_rows[1:]).stdout.splitlines(),
-                         ['verified 0', 'verified 1', 'verified 2', 'complete'])
+                         ['verified 0', 'verified 1', 'verified 2', 'verified 3', 'complete'])
         self.assertEqual([(base / source).read_bytes() for source in files], [candidate] * len(files))
 
     def test_contract_mismatch_blocks_new_plans(self):
