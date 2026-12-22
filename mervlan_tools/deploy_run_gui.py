@@ -89,6 +89,16 @@ class FollowUp:
                        review=not w.remote or w.backend.supports('artifact.review'),refs=records_gui.baselines(w))
         steps = [f"Replace on {role} · {plan['target']['host']} · {plan['checkout']['branch']}",
                  plan['target']['fingerprint']]
+        if plan.get('boot_recovery'):
+            if nodes or tests or alternate:
+                return QMessageBox.information(w,'Boot recovery','Use checkout files only. Clear tests and sync.')
+            if not w.confirm_operation('Recover failed node boot?',
+                    f'{role} has a stalled boot handoff. Both recorded processes are absent. '
+                    'Replace only the selected boot files without clearing protection markers? '
+                    'This will not restart the node or restore service automatically.', plan):
+                return
+            options['boot_recovery'] = True
+            steps.append('Failed-boot recovery · preserve shield markers and verify the same boot before each write.')
         if alternate:
             steps.append('Alternate source · '+str(alternate['value']))
         if capture:

@@ -760,9 +760,16 @@ class Window(QMainWindow):
         paths = '\n'.join(row['current'].get('physical_path', row['destination']) for row in review['rows'])
         prompt = (f"Restore these original files on {role} ({review['target']['host']})?\n\n{paths}\n\n"
                   'The toolkit backs up the current files before restoring the originals.')
+        reviewed = review['id']
+        if review.get('boot_recovery'):
+            if not self.confirm_operation('Recover failed node boot?',
+                    f'Restore selected originals on {role} despite the stalled boot handoff? '
+                    'Both recorded processes are absent. Protection markers will remain intact.', review):
+                return
+            reviewed = 'boot-recovery-' + reviewed
         if self.confirm_operation('Restore live files?', prompt, review):
             self.pending_operation = ('Backing up current files and restoring originals',
-                lambda: self.backend.restore_live_files(self.config, review['backup_id'], review['id'],
+                lambda: self.backend.restore_live_files(self.config, review['backup_id'], reviewed,
                                                         review['keys'], role=role),
                 self.show_live_file_result)
         else:

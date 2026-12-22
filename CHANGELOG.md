@@ -1,5 +1,12 @@
 # Changes
 
+## v0.026
+
+- Offer separately confirmed replacement and restore for three boot files on
+  nodes with a verified orphaned boot shield. Preserve all runtime markers.
+- Distinguish resource and transaction failures from maintenance admission.
+- Update both the desktop client and Ubuntu companion before using recovery.
+
 ## v0.025
 
 - Allow existing settings/lib_owner_lock.sh copies to be replaced on MAIN

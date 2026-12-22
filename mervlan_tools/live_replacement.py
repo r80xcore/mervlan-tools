@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-from . import core, deployment as dep
+from . import boot_recovery, core, deployment as dep
 from .deployment_transport import INSPECT, PUBLIC, PUBLIC_PHYSICAL, SCRATCH_GUARD, valid_run
 
 REPAIR = '/jffs/addons/mervlan/functions/update_mervlan_repair.sh'
@@ -36,6 +36,9 @@ functions/ssh_hostkey_probe.sh functions/settings_reconcile.sh templates/mervlan
 """.split()) | {dep.SELFTEST}
 MAX_BYTES = dep.MAX_BYTES
 REFUSALS = {
+    'boot-state': 'Failed-boot evidence or node identity changed. Compare again.',
+    'resources': 'Router memory or free space failed the Repair preflight.',
+    'transaction': 'An update or recovery transaction is unresolved or unverifiable.',
     'bootstrap': 'The router could not verify the maintenance bootstrap or its execution prerequisites.',
     'admission': 'The router is busy or its maintenance, transaction or runtime guards could not be verified.',
     'prepare': 'A staged candidate, original file, destination, ownership or shell syntax changed or failed validation.',
@@ -124,6 +127,10 @@ def restore_review(operation, backup_id, keys=None):
             conflicts.append(row['key'])
     review = {'backup_id': backup_id, 'plan_id': plan['id'], 'target': verified['target'], 'rows': ready,
               'keys': keys, 'already_original': unchanged, 'conflicts': conflicts}
+    if ready and not conflicts and verified['target']['role'].startswith('NODE'):
+        token = boot_recovery.review(operation.router, [row['key'] for row in ready])
+        if token:
+            review['boot_recovery'] = token
     return {**review, 'id': dep.digest(dep.encode(review))}
 
 
@@ -131,7 +138,7 @@ def matching_call(function, *values):
     return shlex.join([function, *(str(value) for value in values)])
 
 
-def transaction_script(run, files, node_id=None):
+def transaction_script(run, files, node_id=None, recovery=None, repair_data=None):
     if not valid_run(run):
         raise core.Refusal('Invalid private staging identifier.')
     lines = []
@@ -153,7 +160,16 @@ def transaction_script(run, files, node_id=None):
     run = './' + run.rsplit('/', 1)[1]
     repair = REPAIR if node_id is None else f'{run}/{dep.MAX_FILES}'
     initial = f'tk_run={run}\ntk_repair={repair}\ntk_json={JSON_LIB}\ntk_node={node_id or ""}\n'
-    return (SCRATCH_GUARD + INSPECT + initial + GUARD + 'tk_phase=prepare\n' + prechecks + settings_checks
+    guard = GUARD
+    if recovery:
+        if not node_id or not files or any(row['source'] not in boot_recovery.FILES for row, *_ in files):
+            raise core.Refusal('Invalid node boot recovery selection.')
+        extra = boot_recovery.guard(recovery, repair_data, REPAIR_SHA, dep.digest)
+        guard = guard.replace('tk_phase=admission', extra + '''
+tk_phase=boot-state
+tk_boot_ok && tk_role_ok || exit 1
+tk_phase=admission''')
+    return (SCRATCH_GUARD + INSPECT + initial + guard + 'tk_phase=prepare\n' + prechecks + settings_checks
             + '\n' + PUBLISH + publishes + 'sync && tk_idle || exit 1\n'
             + readback + ('tk_settings_alias || exit 1\n' if settings_checks else '') + 'tk_complete=1\n')
 
@@ -300,9 +316,13 @@ tk_prepare() {
         tk_match "$tk_dir/file" - "$6" "$7" "$3" "$4" "$5" || return 1
     [ "$8" != shell ] || { /bin/sh -n "$tk_dir/file" && busybox sh -n "$tk_dir/file"; }
 }
+tk_boot_ok() { return 0; }
+tk_phase=resources
+preflight 'Checking replacement resources' >&2 || exit 1
+tk_phase=transaction
+sequential_state_clear || exit 1
 tk_phase=admission
-preflight 'Checking replacement resources' >&2 && sequential_state_clear &&
-    acquire_with_wait >&2 || exit 1
+acquire_with_wait >&2 || exit 1
 tk_owned=1
 tk_idle || exit 1
 '''.replace('@REPAIR@', REPAIR_SHA).replace('@DEFINITIONS@', DEFINITIONS_SHA).replace('@JSON@', JSON_SHA)
@@ -316,6 +336,7 @@ tk_publish() {
     tk_dir=${tk_dest%/*}/.mervlan-tools-${tk_run##*/}-$tk_i
     owner_ok && { [ -z "$tk_node" ] || tk_role_ok; } && tk_match "$tk_logical" "$tk_physical" "$1" "$2" "$3" "$4" "$5" &&
         tk_match "$tk_dir/file" - "$6" "$7" "$3" "$4" "$5" || return 1
+    tk_boot_ok || exit 1
     tk_started=1
     mv -f "$tk_dir/file" "$tk_dest" &&
         tk_match "$tk_logical" "$tk_physical" "$6" "$7" "$3" "$4" "$5" || return 1
@@ -326,7 +347,7 @@ preflight 'Rechecking replacement resources' >&2 && tk_idle || exit 1
 '''
 
 
-def transfer_and_publish(operation, backup_id, identity, files):
+def transfer_and_publish(operation, backup_id, identity, files, recovery=None):
     folder = dep.storage(operation.config, operation.root, create=True)
     role = operation.router.target['role']
     repair = None if role == 'MAIN' else node_repair(operation)
@@ -339,6 +360,8 @@ def transfer_and_publish(operation, backup_id, identity, files):
                'target': operation.router.target, 'scratch': run,
                'paths': [row['destination'] for row, _, _, _ in files],
                'status': 'incomplete', 'verified': []}
+    if recovery:
+        receipt['boot_recovery'] = recovery
     dep.write_new(path / 'intent.json', dep.encode(receipt))
     try:
         operation.router.start_stage(run, total)
@@ -357,7 +380,7 @@ def transfer_and_publish(operation, backup_id, identity, files):
     else:
         try:
             script = (transaction_script(run, files) if repair is None
-                      else transaction_script(run, files, node_id=role[4:]))
+                      else transaction_script(run, files, node_id=role[4:], recovery=recovery, repair_data=repair))
             raw = operation.router._request(script, seconds=180, isolated=True)
             lines = raw.decode('ascii').splitlines()
             verified = []
@@ -380,17 +403,19 @@ def transfer_and_publish(operation, backup_id, identity, files):
 
 def apply(operation, plan, reviewed):
     require_bootstrap(operation)
+    reviewed = boot_recovery.confirmed(plan, reviewed)
     plan = operation.revalidate(plan, reviewed)
     verify_rows(plan['rows'], role=operation.router.target['role'])
     backup = operation.backup(plan, reviewed)
     folder = operation.verify_backup(plan, backup['id'])
     files = [(row, row['remote'], row['local'], dep.regular(folder, f'candidate-{i}')[1])
              for i, row in enumerate(plan['rows'])]
-    return transfer_and_publish(operation, backup['id'], reviewed, files)
+    return transfer_and_publish(operation, backup['id'], reviewed, files, plan.get('boot_recovery'))
 
 
 def restore(operation, backup_id, reviewed, keys=None):
     review = restore_review(operation, backup_id, keys)
+    reviewed = boot_recovery.confirmed(review, reviewed)
     if review['id'] != reviewed or not review['rows'] or review['conflicts']:
         raise core.Refusal('Restore needs an exact current review without conflicting router files.')
     storage = dep.storage(operation.config, operation.root, create=True)
@@ -404,6 +429,6 @@ def restore(operation, backup_id, reviewed, keys=None):
         operation._capture(before, f'before-{index}', current, row['current'])
         original = dep.regular(folder, f'original-{index}')[1]
         files.append((row, row['current'], row['remote'], original))
-    result = transfer_and_publish(operation, backup_id, reviewed, files)
+    result = transfer_and_publish(operation, backup_id, reviewed, files, review.get('boot_recovery'))
     dep.write_new(before / 'receipt.json', dep.encode({**result, 'id': before.name, 'live_id': result['id']}))
     return result

@@ -1,4 +1,4 @@
-# Deploying from v0.025
+# Deploying from v0.026
 
 1. Load devices, select a pinned target and compare. **Modified and
    missing** is the default view. **Select modified** selects visible
@@ -107,6 +107,30 @@ with a 2 MiB limit per file. Staged scratch files remain available for review.
 An interrupted write returns an unknown result where possible. Reconnect and
 inspect the operation inventory before deciding how to proceed. No request is
 replayed automatically.
+
+## Recover selected files after a failed node boot
+
+Use v0.026 on both ends. In **Files & Deploy**, compare the pinned node,
+select any subset of the following checkout files, clear test follow-ups
+and choose **Replace checked files**.
+
+- `functions/mervlan_boot_wrap.sh`
+- `settings/lib_owner_lock.sh`
+- `settings/lib_update_state.sh`
+
+A separate recovery confirmation appears only when the shield and parent
+PIDs are both absent, the recorded start is at least ten minutes old and
+the private records match a pending owner-active handoff. Verify the device
+and selected files before accepting the normal replacement review. Alternate
+uploads and sync are unavailable during recovery. The same confirmation
+applies to restoring selected originals from backup while the failure remains.
+
+The tool binds the review to this boot and these records. It rechecks
+them during admission and before each rename. Other runtime, DHCP, process,
+transaction and ownership checks still apply. The selected files change
+individually. If interrupted, inspect the receipt and compare again.
+No markers are removed, no services are started and the node is not rebooted.
+A verified transfer does not prove that the next boot will succeed.
 
 ## Replace and restore live files
 

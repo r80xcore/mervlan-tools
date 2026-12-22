@@ -452,6 +452,13 @@ class Deployment:
         plan.update(mode=mode, schema=1, contract_sha256=digest(contract))
         if self.alternate:
             plan['alternate'] = {key: self.alternate[key] for key in ('kind', 'value')}
+        if self.live and plan['target']['role'].startswith('NODE'):
+            from . import boot_recovery
+            token = boot_recovery.review(self.router, keys)
+            if token:
+                if self.alternate:
+                    raise core.Refusal('Failed-boot recovery requires the selected checkout files.')
+                plan['boot_recovery'] = token
         plan['id'] = digest(encode(plan))
         return plan
 

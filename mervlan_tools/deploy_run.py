@@ -84,7 +84,12 @@ def run(backend,config,plan,alternate,options,progress,checkpoint=lambda **kwarg
             collect('before')
         entry = stage('Back up, replace and verify · '+role)
         attempted = True
-        receipt = backend.replace_live_files(config,plan,plan['id'],role=role,alternate=alternate)
+        reviewed = plan['id']
+        if plan.get('boot_recovery'):
+            if not options.get('boot_recovery') or tests or nodes or alternate:
+                raise ValueError('Confirm a standalone failed-boot recovery.')
+            reviewed = 'boot-recovery-' + reviewed
+        receipt = backend.replace_live_files(config,plan,reviewed,role=role,alternate=alternate)
         record['receipt'] = receipt
         checkpoint(backup_id=receipt.get('backup_id'),replacement=receipt['status'])
         entry.update(status=receipt['status'])
