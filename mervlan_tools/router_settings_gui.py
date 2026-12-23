@@ -1,6 +1,9 @@
 """Dialogs for review and save of the supported MAIN settings."""
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+import json
+from PySide6.QtCore import Qt
+from .settings_merge import IDENTITY
+from PySide6.QtWidgets import (QTableWidget, QTableWidgetItem, QLineEdit, QMessageBox, QHeaderView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFormLayout, QLabel, QPlainTextEdit, QVBoxLayout)
 
 
@@ -17,9 +20,9 @@ class RouterSettingsDialog(QDialog):
         super().__init__(parent)
         self.review = review
         self.setWindowTitle('Review live MAIN settings')
-        self.resize(520, 265)
+        self.resize(840, 660)
         layout = QVBoxLayout(self)
-        description = QLabel('Edit supported MAIN settings. Saving verifies the reviewed file and keeps '
+        description = QLabel('Edit MAIN settings. Double-click a value below. Arrays use JSON. Device identity is read-only. Saving verifies the reviewed file and keeps '
                              'a private copy of the original on Ubuntu.')
         description.setWordWrap(True)
         layout.addWidget(description)
@@ -42,6 +45,35 @@ class RouterSettingsDialog(QDialog):
         if not review['nodes_configured']:
             self.disable_sync.setToolTip('No nodes are configured in the live settings.')
         layout.addWidget(self.disable_sync)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText('Filter settings by section or name')
+        layout.addWidget(self.search)
+        self.table = QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels(['Setting', 'Value'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.verticalHeader().hide()
+        layout.addWidget(self.table, 1)
+        self.originals = {}
+        for path, value in review.get('fields', {}).items():
+            if path in {'General.' + k for k in self.fields} or (
+                    path == 'General.AUTO_SYNC_SETTINGS' and review['can_toggle']):
+                continue
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            name = QTableWidgetItem(path)
+            name.setFlags(name.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(row, 0, name)
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            cell = QTableWidgetItem(text)
+            if path in IDENTITY or not writable:
+                cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(row, 1, cell)
+            self.originals[path] = text
+        self.table.itemChanged.connect(self.update_save)
+        self.search.textChanged.connect(self.filter_fields)
+        self.sync_after = QCheckBox('Sync settings only to configured nodes after verification')
+        self.sync_after.setEnabled(writable)
+        layout.addWidget(self.sync_after)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save
                                         | QDialogButtonBox.StandardButton.Cancel)
         self.save_button = self.buttons.button(QDialogButtonBox.StandardButton.Save)
@@ -54,15 +86,36 @@ class RouterSettingsDialog(QDialog):
         self.disable_sync.toggled.connect(self.update_save)
         self.writable = writable
         self.update_save()
-        self.buttons.accepted.connect(self.accept)
+        self.buttons.accepted.connect(self.validate_changes)
         self.buttons.rejected.connect(self.reject)
 
-    def changes(self):
-        return {key: select.currentData() for key, select in self.fields.items()
+    def filter_fields(self, text):
+        for i in range(self.table.rowCount()):
+            self.table.setRowHidden(i, text.casefold() not in self.table.item(i,0).text().casefold())
+
+    def validate_changes(self):
+        try:
+            self.changes()
+        except ValueError:
+            QMessageBox.warning(self, 'Invalid setting', 'Check the JSON syntax of edited arrays and numeric values.')
+            return
+        self.accept()
+
+    def changes(self, raw=False):
+        result = {key: select.currentData() for key, select in self.fields.items()
                 if select.currentData() != self.review['values'][key]}
 
-    def update_save(self):
-        self.save_button.setEnabled(self.writable and bool(self.changes() or
+        for i in range(self.table.rowCount()):
+            path = self.table.item(i,0).text()
+            text = self.table.item(i,1).text()
+            if text != self.originals[path]:
+                result[path] = text if raw or isinstance(self.review['fields'][path], str) else json.loads(text)
+                if not raw:
+                    json.dumps(result[path], allow_nan=False)
+        return result
+
+    def update_save(self, *_):
+        self.save_button.setEnabled(self.writable and bool(self.changes(raw=True) or
             self.disable_sync.isChecked() != self.review['disable_auto_sync']))
 
 
@@ -71,11 +124,12 @@ def show_migration_preview(parent, review):
     dialog.setWindowTitle('Preview MAIN settings schema changes')
     dialog.resize(640, 450)
     layout = QVBoxLayout(dialog)
-    note = QLabel('Keys present in the checkout defaults and absent from live MAIN settings. '
-                  'MerVLAN Update owns settings migration.')
+    note = QLabel('Checkout schema compared with current MAIN values. '
+                  'Select settings/settings.json in Files & Deploy to migrate.')
     note.setWordWrap(True)
     layout.addWidget(note)
-    paths = review['migration']['new_paths']
+    paths = [group.title() + ' · ' + key for group in ('added','removed','incompatible','preserved')
+             for key in review['migration'].get(group, [])]
     content = QPlainTextEdit('\n'.join(paths) if paths else 'No new keys found.')
     content.setReadOnly(True)
     layout.addWidget(content)

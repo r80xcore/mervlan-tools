@@ -181,7 +181,7 @@ def select_paths(w,review):
         item.setCheckState(0,Qt.Checked)
         tree.addTopLevelItem(item)
         choices.append(item)
-    for key,state in [('conflicts','Conflict · skipped'),('already_original','Already original')]:
+    for key,state in [('created','Created · kept'),('conflicts','Conflict · skipped'),('already_original','Already original')]:
         for name in review.get(key,[]):
             tree.addTopLevelItem(QTreeWidgetItem([name,state]))
     confirm=button('Review selected originals…',dialog.accept,True)

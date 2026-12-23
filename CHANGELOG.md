@@ -1,5 +1,14 @@
 # Changes
 
+## v0.027
+
+- Migrate MAIN settings alone or in a runtime batch with one review and
+  a private backup. Optionally distribute settings using MAIN's settings-only sync.
+- Search and edit live settings across sections, including nested fields and
+  arrays. Protect MAIN identity and support restoring saved originals.
+- Create missing runtime files from the checkout on MAIN and nodes,
+  including zero-byte files. Leave concurrent files and new files on restore intact.
+
 ## v0.026
 
 - Offer separately confirmed replacement and restore for three boot files on

@@ -78,14 +78,16 @@ def verify_rows(rows, *, role='MAIN'):
         raise core.Refusal('Choose a bounded selection of mapped files.')
     for row in rows:
         key = row['key']
-        source, dest = dep.mapping(key)
+        source, dest = dep.live_mapping(key)
         remote = row['remote']
         if key in EXCLUDED:
             raise core.Refusal(f'Protected maintenance file. Use the MerVLAN Update workflow for {key}.')
-        if role != 'MAIN' and key not in NODE_FILES:
+        if role != 'MAIN' and key not in NODE_FILES and not (row.get('create') and dep.extension(key)):
             raise core.Refusal(f'Direct node replacement is unavailable for {key}.')
         if (row['source'], row['destination']) != (source, dest):
             raise core.Refusal(f'The reviewed deployment path does not match the mapping for {key}.')
+        if remote['state'] == 'absent' and row.get('create') and key not in (dep.SETTINGS, dep.PREVIEW):
+            continue
         if remote['state'] == 'absent':
             raise core.Refusal(f'No installed original to back up on {role} for {key}.')
         if remote['state'] != 'file':
@@ -117,6 +119,8 @@ def restore_review(operation, backup_id, keys=None):
     ready, unchanged, conflicts = [], [], []
     for index, row in selected:
         original = row['remote']
+        if original['state'] == 'absent':
+            continue  # Restoring originals never deletes newly created files.
         candidate = {**original, 'size': row['local']['size'], 'sha256': row['local']['sha256']}
         actual = current[row['destination']]
         if actual == original:
@@ -126,6 +130,7 @@ def restore_review(operation, backup_id, keys=None):
         else:
             conflicts.append(row['key'])
     review = {'backup_id': backup_id, 'plan_id': plan['id'], 'target': verified['target'], 'rows': ready,
+              'created': [row['key'] for _,row in selected if row.get('create')],
               'keys': keys, 'already_original': unchanged, 'conflicts': conflicts}
     if ready and not conflicts and verified['target']['role'].startswith('NODE'):
         token = boot_recovery.review(operation.router, [row['key'] for row in ready])
@@ -143,6 +148,10 @@ def transaction_script(run, files, node_id=None, recovery=None, repair_data=None
         raise core.Refusal('Invalid private staging identifier.')
     lines = []
     for i, (row, current, expected, _) in enumerate(files):
+        if current.get('state') == 'absent':
+            if not row.get('create') or row['key'] in (dep.SETTINGS, dep.PREVIEW):
+                raise core.Refusal('Creation was not reviewed.')
+            current = dict(size='absent', sha256='-', mode=row['mode'], uid=0, gid=0)
         physical = current.get('physical_path', '-')
         args = (i, row['destination'], physical, current['size'], current['sha256'],
                 format(current['mode'], 'o'), current['uid'], current['gid'],
@@ -296,6 +305,10 @@ tk_idle() {
 }
 tk_match() {
     local tk_logical=$1 tk_physical=$2 tk_size=$3 tk_sha=$4 tk_mode=$5 tk_uid=$6 tk_gid=$7
+    if [ "$tk_size" = absent ]; then
+        [ "$(inspect "$tk_logical")" = absent ]
+        return $?
+    fi
     set -- $(inspect "$tk_logical")
     [ "$#" -ge 7 ] && [ "$1 $2 $3" = "file $tk_size $tk_sha" ] &&
         [ "${4#0} $5 $6 $7 ${8:--}" = "$tk_mode $tk_uid $tk_gid 1 $tk_physical" ]
@@ -311,8 +324,13 @@ tk_prepare() {
     tk_dir=${tk_dest%/*}/.mervlan-tools-${tk_run##*/}-$tk_i
     (umask 077; mkdir "$tk_dir") && scratch_owned "$tk_dir" || return 1
     tk_dirs="$tk_dirs $tk_dir"
-    cp -p "$tk_dest" "$tk_dir/file" &&
-        cat "$tk_run/$tk_i" > "$tk_dir/file" &&
+    if [ "$1" = absent ]; then
+        (umask 077; set -C; : > "$tk_dir/file") &&
+            chmod "$3" "$tk_dir/file" || return 1
+    else
+        cp -p "$tk_dest" "$tk_dir/file" || return 1
+    fi
+    cat "$tk_run/$tk_i" > "$tk_dir/file" &&
         tk_match "$tk_dir/file" - "$6" "$7" "$3" "$4" "$5" || return 1
     [ "$8" != shell ] || { /bin/sh -n "$tk_dir/file" && busybox sh -n "$tk_dir/file"; }
 }
@@ -338,8 +356,19 @@ tk_publish() {
         tk_match "$tk_dir/file" - "$6" "$7" "$3" "$4" "$5" || return 1
     tk_boot_ok || exit 1
     tk_started=1
-    mv -f "$tk_dir/file" "$tk_dest" &&
-        tk_match "$tk_logical" "$tk_physical" "$6" "$7" "$3" "$4" "$5" || return 1
+    if [ "$1" = absent ]; then
+        # Link into the existing parent using the intended basename. No -f,
+        # so a concurrent creator always wins. Remove our private link first.
+        mv "$tk_dir/file" "$tk_dir/${tk_dest##*/}" || return 1
+        ln "$tk_dir/${tk_dest##*/}" "${tk_dest%/*}/" || {
+            rm -f "$tk_dir/${tk_dest##*/}"
+            return 1
+        }
+        rm -f "$tk_dir/${tk_dest##*/}" || return 1
+    else
+        mv -f "$tk_dir/file" "$tk_dest" || return 1
+    fi
+    tk_match "$tk_logical" "$tk_physical" "$6" "$7" "$3" "$4" "$5" || return 1
     printf 'verified %s\n' "$tk_i"
 }
 tk_phase=final-check
@@ -401,6 +430,20 @@ def transfer_and_publish(operation, backup_id, identity, files, recovery=None):
     return receipt
 
 
+def publish_batch(operation, backup_id, reviewed, files, recovery):
+    settings = [f for f in files if f[0]['destination'] == dep.CANONICAL + '/' + dep.SETTINGS]
+    runtime = [f for f in files if f not in settings]
+    if not settings or not runtime:
+        return transfer_and_publish(operation, backup_id, reviewed, files, recovery)
+    first = transfer_and_publish(operation, backup_id, reviewed, runtime)
+    if first['status'] != 'verified':
+        return {**first, 'settings_status': 'skipped'}
+    second = transfer_and_publish(operation, backup_id, reviewed, settings)
+    return {**second, 'runtime_id': first['id'], 'runtime_status': first['status'],
+            'settings_status': second['status'], 'paths': first['paths'] + second['paths'],
+            'verified': first['verified'] + second['verified']}
+
+
 def apply(operation, plan, reviewed):
     require_bootstrap(operation)
     reviewed = boot_recovery.confirmed(plan, reviewed)
@@ -410,7 +453,7 @@ def apply(operation, plan, reviewed):
     folder = operation.verify_backup(plan, backup['id'])
     files = [(row, row['remote'], row['local'], dep.regular(folder, f'candidate-{i}')[1])
              for i, row in enumerate(plan['rows'])]
-    return transfer_and_publish(operation, backup['id'], reviewed, files, plan.get('boot_recovery'))
+    return publish_batch(operation, backup['id'], reviewed, files, plan.get('boot_recovery'))
 
 
 def restore(operation, backup_id, reviewed, keys=None):
@@ -429,6 +472,6 @@ def restore(operation, backup_id, reviewed, keys=None):
         operation._capture(before, f'before-{index}', current, row['current'])
         original = dep.regular(folder, f'original-{index}')[1]
         files.append((row, row['current'], row['remote'], original))
-    result = transfer_and_publish(operation, backup_id, reviewed, files, review.get('boot_recovery'))
+    result = publish_batch(operation, backup_id, reviewed, files, review.get('boot_recovery'))
     dep.write_new(before / 'receipt.json', dep.encode({**result, 'id': before.name, 'live_id': result['id']}))
     return result

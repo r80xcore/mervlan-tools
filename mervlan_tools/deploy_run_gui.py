@@ -15,10 +15,12 @@ class FollowUp:
         row = QHBoxLayout()
         panel.addLayout(row)
         self.sync = QCheckBox('Sync to nodes')
+        self.settings_sync = QCheckBox('Sync settings only')
+        self.settings_sync.toggled.connect(self.update)
         self.tests = QCheckBox('Run checked tests')
         self.capture = QCheckBox('Before / after evidence')
         self.choose = button('Choose tests…',lambda:w.nav.setCurrentRow(8))
-        for control in (self.sync,self.tests,self.choose,self.capture):
+        for control in (self.sync,self.settings_sync,self.tests,self.choose,self.capture):
             row.addWidget(control)
         self.note = label('', 'sub')
         panel.addWidget(self.note)
@@ -48,6 +50,13 @@ class FollowUp:
         runtime = bool(set(w.checked_deployment_keys()) & SYNC_FILES)
         usable = role=='MAIN' and nodes and runtime and supported('router.action') and supported('router.action-status')
         idle = not w.worker and not w.router_actions_page.action
+        migrating = role == 'MAIN' and 'settings/settings.json' in w.checked_deployment_keys()
+        self.settings_sync.setVisible(migrating)
+        self.sync.setVisible(not migrating)
+        self.settings_sync.setEnabled(bool(idle and migrating and nodes and supported('router.action') and supported('router.action-status')))
+        if not migrating or not nodes:
+            self.settings_sync.setChecked(False)
+        usable = usable and not migrating
         self.sync.setEnabled(bool(idle and usable))
         self.sync.setChecked(bool(usable and w.settings.value(key,False,type=bool)))
         self.tests.setEnabled(bool(idle and supported('tests.run')))
@@ -58,6 +67,11 @@ class FollowUp:
         self.tests.setText(f'Run checked tests ({len(rows)})')
         if self.tests.isChecked() and not rows:
             note = 'Choose tests first. The deployment runs checked cases once without restart steps.'
+        elif self.settings_sync.isChecked():
+            note = 'After verification MAIN distributes only settings to its configured nodes.'
+        elif migrating:
+            note = ('Settings migration retains compatible MAIN values. Select settings-only sync to distribute them.'
+                    if self.settings_sync.isEnabled() else 'Configure nodes and enable Router Actions for settings-only sync.')
         elif self.sync.isChecked():
             note = 'After verification, MAIN will sync runtime files and settings to its configured nodes.'
         elif role=='MAIN' and not nodes:
@@ -85,10 +99,25 @@ class FollowUp:
             return QMessageBox.information(w,'Evidence required','Enable router evidence collection and reconnect.')
         if nodes and (role!='MAIN' or not payload):
             return QMessageBox.information(w,'Sync unavailable','Select a runtime file on MAIN.')
-        options = dict(nodes=nodes,tests=tests,capture=capture,payload=payload,
+        options = dict(settings_sync=self.settings_sync.isChecked(),nodes=nodes,tests=tests,capture=capture,payload=payload,
                        review=not w.remote or w.backend.supports('artifact.review'),refs=records_gui.baselines(w))
         steps = [f"Replace on {role} · {plan['target']['host']} · {plan['checkout']['branch']}",
                  plan['target']['fingerprint']]
+        for row in plan['rows']:
+            if row.get('create'):
+                steps.append(f"Create {row['key']} · {row['local']['size']} bytes · {row['mode']:04o}. "
+                             'Restore will leave this new file in place.')
+            elif row['local'].get('size') == 0:
+                steps.append('Warning · empty replacement for ' + row['key'])
+            migration = row.get('migration')
+            if migration:
+                steps.append('Migrate MAIN settings after runtime files. '
+                             f"Preserve {len(migration['preserved'])} existing values.")
+                for group in ('removed','added','incompatible'):
+                    if migration[group]:
+                        steps.append(group.title()+' · '+', '.join(migration[group]))
+        if options['settings_sync']:
+            steps.append('MAIN will distribute settings only to all configured nodes after verification.')
         if plan.get('boot_recovery'):
             if nodes or tests or alternate:
                 return QMessageBox.information(w,'Boot recovery','Use checkout files only. Clear tests and sync.')

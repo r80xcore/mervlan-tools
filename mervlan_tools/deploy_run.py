@@ -11,16 +11,16 @@ def identity(row):
     return {key:row[key] for key in IDENTITY}
 
 
-def sync_nodes(backend, config, target, progress, record, checkpoint):
-    pending = backend.run_router_action(config,'sync',target,True)
+def sync_nodes(backend, config, target, progress, record, checkpoint, action='sync'):
+    pending = backend.run_router_action(config,action,target,True)
     record['sync'] = pending
     token = pending['token']
-    checkpoint(action='sync',token=token)
+    checkpoint(action=action,token=token)
     start = monotonic()
     while monotonic()-start < 300:
         progress(f"Sync Nodes · waiting for MAIN · {int(monotonic()-start)}s")
-        state = backend.read_router_action(config,'sync',token)
-        if state.get('token')!=token or state.get('action')!='sync':
+        state = backend.read_router_action(config,action,token)
+        if state.get('token')!=token or state.get('action')!=action:
             break
         record['sync'] = state
         if state['status']=='complete':
@@ -72,6 +72,9 @@ def run(backend,config,plan,alternate,options,progress,checkpoint=lambda **kwarg
 
     attempted = False
     try:
+        settings_sync = options.get('settings_sync', False)
+        if settings_sync and (nodes or role != 'MAIN' or not any(r.get('migration') for r in plan['rows'])):
+            raise ValueError('Settings-only sync requires a MAIN migration without full sync.')
         if nodes and role!='MAIN':
             raise ValueError('Only MAIN can synchronize nodes.')
         validate()
@@ -93,8 +96,16 @@ def run(backend,config,plan,alternate,options,progress,checkpoint=lambda **kwarg
         record['receipt'] = receipt
         checkpoint(backup_id=receipt.get('backup_id'),replacement=receipt['status'])
         entry.update(status=receipt['status'])
+        if receipt.get('settings_status'):
+            entry.update(name='Runtime files · MAIN', status=receipt.get('runtime_status',receipt['status']))
+            stage('Settings migration · MAIN').update(status=receipt['settings_status'])
         if receipt['status']!='verified':
             raise ValueError(receipt.get('reason') or 'Replacement unverified. Inspect the router before retrying.')
+        if settings_sync:
+            entry = stage('Sync settings only')
+            validate()
+            sync_nodes(backend,config,target,progress,record,checkpoint,'sync-settings')
+            entry.update(status='Complete · reported by MAIN')
         if nodes:
             entry = stage('Sync Nodes')
             validate()

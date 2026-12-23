@@ -1,11 +1,11 @@
-"""Review and save a bounded subset of MAIN-local MerVLAN settings."""
+"""Review and save MAIN-local MerVLAN settings."""
 
 import json
 import re
 import tempfile
 from pathlib import Path
 
-from . import core, deployment, live_replacement
+from . import core, deployment, live_replacement, settings_merge
 
 DESTINATION = deployment.CANONICAL + '/settings/settings.json'
 OPTIONS = {
@@ -94,14 +94,17 @@ def snapshot(operation, migrate=False):
     reviewed = {'target': operation.router.target, 'original': original, 'nodes_configured': configured,
                 'values': fields, 'editable': list(fields), 'can_toggle': can_toggle,
                 'disable_auto_sync': sync in FALSE, 'migration': None}
+    if not migrate:
+        reviewed['fields'] = dict(settings_merge.fields(document))
     if migrate:
         try:
             meta, checkout_data = deployment.regular(operation.root, 'settings/settings.json')
             checkout = parse(checkout_data)
-            migration = sorted(new_paths(document, checkout))[:200]
+            _, summary = settings_merge.merge(data, checkout_data)
+            migration = summary['added']
         except (OSError, RecursionError) as exc:
             raise core.Refusal('Checkout settings could not be inspected.') from exc
-        reviewed['migration'] = {'sha256': meta['sha256'], 'new_paths': migration}
+        reviewed['migration'] = {'sha256': meta['sha256'], 'new_paths': migration, **summary}
     return {**reviewed, 'id': deployment.digest(deployment.encode(reviewed))}, document, data
 
 
@@ -117,6 +120,18 @@ def save(operation, reviewed, changes, disable_auto_sync):
     current, document, data = snapshot(operation)
     if reviewed['id'] != current['id']:
         raise core.Refusal('MAIN settings changed since review. Open the latest settings before saving.')
+    if not all(isinstance(key, str) for key in changes):
+        raise core.Refusal('Invalid settings field name.')
+    if any('.' in key for key in changes):
+        expanded = {('General.' + k if k in OPTIONS else k):v for k,v in changes.items()}
+        if len(expanded) != len(changes):
+            raise core.Refusal('Duplicate setting edit.')
+        if disable_auto_sync != current['disable_auto_sync']:
+            if not current['can_toggle']:
+                raise core.Refusal('Auto sync unavailable.')
+            expanded['General.'+SYNC_KEY] = '0' if disable_auto_sync else '1'
+        candidate = settings_merge.edit(document, expanded)
+        return publish(operation, current, data, candidate, expanded)
     if any(key not in current['values'] or value not in OPTIONS[key] for key, value in changes.items()):
         raise core.Refusal('Only existing MAIN-local General fields with supported values may be edited.')
     changes = {key: value for key, value in changes.items() if value != current['values'][key]}
@@ -127,10 +142,14 @@ def save(operation, reviewed, changes, disable_auto_sync):
     if not changes:
         return {'status': 'unchanged'}
     candidate = replacement(data, document, changes)
+    return publish(operation, current, data, candidate, changes)
+
+
+def publish(operation, current, data, candidate, changes):
     original = current['original']
     candidate_meta = deployment.describe(candidate, original['mode'], original['uid'], original['gid'])
     folder = deployment.storage(operation.config, operation.root, create=True)
-    backup = Path(tempfile.mkdtemp(prefix='settings-backup-', dir=folder))
+    backup = Path(tempfile.mkdtemp(prefix='backup-', dir=folder))
     deployment.write_new(backup / 'original-settings.json', data)
     deployment.write_new(backup / 'candidate-settings.json', candidate)
     for filename, meta in (('original-settings.json', original), ('candidate-settings.json', candidate_meta)):
@@ -139,5 +158,16 @@ def save(operation, reviewed, changes, disable_auto_sync):
     deployment.write_new(backup / 'intent.json', deployment.encode(
         {'target': current['target'], 'review_id': current['id'],
          'original': original, 'candidate': candidate_meta, 'fields': sorted(changes)}))
+    row = {'key': deployment.SETTINGS, 'source': deployment.SETTINGS, 'destination': DESTINATION,
+           'remote': original, 'local': candidate_meta}
+    operation_root = operation.root
+    checkout = core.repo_info(operation_root) if (operation_root / '.git').exists() else {
+        'repo': str(operation_root), 'branch':'', 'head':'', 'dirty':False}
+    plan = dict(checkout=checkout, target=current['target'], rows=[row], mode='settings')
+    plan['id'] = deployment.digest(deployment.encode(plan))
+    for name, payload, expected in [('original-0', data, original), ('candidate-0', candidate, candidate_meta)]:
+        deployment.Deployment._capture(backup, name, payload, expected)
+    deployment.write_new(backup/'receipt.json', deployment.encode(dict(
+        id=backup.name, plan_id=plan['id'], plan=plan, status='verified')))
     return live_replacement.transfer_and_publish(operation, backup.name, current['id'],
         [({'source': 'settings/settings.json', 'destination': DESTINATION}, original, candidate_meta, candidate)])

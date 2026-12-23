@@ -1,10 +1,9 @@
-# Deploying from v0.026
+# Deploying from v0.027
 
 1. Load devices, select a pinned target and compare. **Modified and
    missing** is the default view. **Select modified** selects visible
    content changes. Hidden checks persist until cleared. Check the count
-   and complete path list in the confirmation. Missing originals cannot
-   be replaced live. Double-click an eligible file for a text comparison.
+   and complete path list in the confirmation. Review new files and their installation modes. Double-click an eligible file for a text comparison.
 2. **Include modes** shows permission differences too. The tooltip lists
    installation, checkout and router modes. Matching bytes can have
    different modes. Replacement preserves router permissions and ownership.
@@ -32,6 +31,60 @@
    Sync alone can be started from Router Actions after reviewing device state.
    Never assume an interrupted operation failed to dispatch.
 
+## Migrate MAIN settings
+
+Use v0.027 on the desktop and Ubuntu companion. Enable live replacement for
+deployment and Router Actions for editing or settings sync. Load MAIN in
+**Files & Deploy** and compare. Select `settings/settings.json` alone or
+with runtime files. Double-click to review key names. The comparison uses
+the merged candidate, so identical settings appear under **All files**.
+
+The toolkit implements the section and key matching used by MerVLAN
+Update in Python. It retains compatible live values, adds new defaults
+and takes descriptions from the checkout. Standalone deployment preserves
+detected hardware and backup slots because it does not rerun discovery.
+Review removed keys carefully. Incompatible types stop migration. Use
+**Router Actions → Preview settings migration** to inspect conflicts.
+The template cannot be substituted with a raw alternate file.
+
+**Replace checked files** reviews the whole batch. Ubuntu backs up the
+originals and candidates, then deploys runtime files first. Settings use
+a separate MAIN transaction that checks the WebUI link and runs the
+installed JSON validator. A later failure leaves verified changes in place.
+Use **Restore from backup** to restore unchanged deployed candidates.
+
+With settings selected, **Sync settings only** replaces the full sync
+option. It is opt-in. After verification MAIN runs its settings-only
+action for its configured nodes. The toolkit reports MAIN's completion
+status. It does not independently verify every node setting or run Apply.
+Use Router Actions for a separate full runtime sync when needed.
+
+## Edit MAIN settings
+
+Open **Router Actions → Edit MAIN settings**. Search by section or key and
+double-click a value. Array fields use JSON and preserve their existing
+shape. MAIN identity and descriptive metadata are protected. Hardware
+discovery can overwrite manual hardware edits. Review network, SSH and
+VLAN changes carefully because valid JSON can still break connectivity.
+Save optionally distributes settings after MAIN verification. Editor
+backups appear under **Restore from backup** in Files & Deploy.
+
+## Create missing files
+
+Select a missing checkout file on MAIN or a node, including zero-byte
+files. The parent must already exist and be accessible without symlinks.
+In addition to mapped files, the live comparison recognizes new direct
+`.sh` files in `functions`, `settings` and `templates`, plus `.html`,
+`.css` and `.js` files in `www`. Use letters, digits, underscores and
+hyphens for new basenames. Tracked and non-ignored untracked entries are
+supported. Extra paths outside the mapping are creation-only.
+
+Review sizes and modes. The router uses a same-filesystem hard link to
+publish without overwriting a competing file. Filesystems without hard
+link support cannot create these files. Backups record absence. Restore
+leaves new files in place. Settings migration requires an existing MAIN
+original.
+
 ## Updating the optional router selftest
 
 If the workspace contains `dev-tools/tests/router/mervlan_selftest.sh`,
@@ -39,7 +92,7 @@ choose **Compare** and search for `selftest`. Use **All files** to see
 identical copies. This exact path is eligible even when Git ignores it.
 Review local edits before deploying. Other dev-tools files remain excluded.
 
-Live replacement requires an existing script at
+The script is deployed to
 `/jffs/addons/mervlan/dev-tools/tests/router/mervlan_selftest.sh` on the
 selected MAIN or node. Replacement preserves permissions and does not run
 the test. Use the normal backup and restore controls. If you also select
@@ -110,7 +163,7 @@ replayed automatically.
 
 ## Recover selected files after a failed node boot
 
-Use v0.026 on both ends. In **Files & Deploy**, compare the pinned node,
+Use v0.027 on both ends. In **Files & Deploy**, compare the pinned node,
 select any subset of the following checkout files, clear test follow-ups
 and choose **Replace checked files**.
 
@@ -134,7 +187,7 @@ A verified transfer does not prove that the next boot will succeed.
 
 ## Replace and restore live files
 
-1. Load devices and compare one pinned router. Check existing mapped files and
+1. Load devices and compare one pinned router. Check eligible checkout files and
    select **Replace checked files…**. The served index is a separate MAIN
    destination. Its default candidate is the checkout's `www/index.html`.
    **Select different file…** is available for one checked destination. Remote
@@ -167,9 +220,8 @@ firmware execution of this adapter remains unqualified.
 Multi-file replacement commits an exact file at a time under one
 maintenance owner. A lost or ambiguous result records a private receipt
 with any verified paths. Recompare and inspect the backup before any new
-request. The toolkit performs no automatic retry. Paths with absent
-originals and selected installer or maintenance dependencies stay outside
-the live workflow. Nodes still use MerVLAN's normal Sync flow. Full package
+request. The toolkit performs no automatic retry. Protected installer and maintenance dependencies stay outside
+the live workflow. Full package
 changes use the existing Update workflow. The companion CLI and GUI retain
 their comparison, backup and scratch capabilities.
 

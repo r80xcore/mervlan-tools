@@ -545,6 +545,8 @@ class MilestoneTwo(unittest.TestCase):
             if node_id:
                 dep.write_new(staged / str(dep.MAX_FILES), bootstrap.read_bytes())
             script = live.transaction_script(run, [(selected, original, replacement, payload), *extra], node_id)
+            script = script.replace(' 0 0 0 '+dep.digest(b''), f' {os.getuid()} {gid} 0 '+dep.digest(b''))
+            script = script.replace(' 755 0 0 || exit 1', f' 755 {os.getuid()} {gid} || exit 1')
             script = ('stat() { return 1; }\n' + script.replace('/tmp/mervlan-tools', str(scratch))
                       .replace('/www/user/mervlan', str(logical))
                       .replace('/tmp/var/wwwext/mervlan', str(physical))
@@ -598,7 +600,17 @@ class MilestoneTwo(unittest.TestCase):
             node_rows.append(({'destination': dest, 'source': source},
                               dep.describe(original, 0o640, os.getuid(), gid),
                               dep.describe(candidate, 0o644, os.getuid(), gid), candidate))
+        new_key = 'functions/new_blank.sh'
+        blank = ({'key':new_key, 'source':new_key, 'destination':dep.CANONICAL+'/'+new_key,
+                  'mode':0o755, 'create':True}, {'state':'absent'},
+                 dep.describe(b'',0o644,os.getuid(),gid), b'')
+        self.assertEqual(attempt(0,*blank).stdout.splitlines(), ['verified 0','complete'])
+        self.assertEqual((base/new_key).read_bytes(), b'')
+        self.assertEqual((base/new_key).stat().st_mode & 0o777, 0o755)
+        (base/new_key).unlink()
         settings.write_text('{"General":{"IS_NODE":1,"NODE_ID":2}}')
+        self.assertEqual(attempt(9,*blank,node_id='2').stdout.splitlines(), ['verified 0','complete'])
+        self.assertEqual((base/new_key).read_bytes(), b'')
         self.assertEqual(attempt(5, *node_rows[0], node_id='1').stdout.splitlines(), ['refused admission'])
         staged_sync = fixture / 'mervlan_backups/.mervlan.new.fixture'
         staged_sync.mkdir(parents=True)

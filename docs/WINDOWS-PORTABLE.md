@@ -1,4 +1,4 @@
-# Windows remote client — v0.026 development preview
+# Windows remote client — v0.027 development preview
 
 Windows runs the SSH companion only. Native Windows qualification of this source candidate and the optional executable is pending. No executable is included.
 
@@ -20,13 +20,13 @@ From the extracted directory in Command Prompt (or double-click the relevant CMD
 1. `Prepare-Windows.cmd` — prepare isolated source/build environment.
 2. `Test-Windows.cmd` — run native client and Qt fixtures, no network/routers. See the [acceptance checklist](DAILY-ACCEPTANCE.md) for manual checks. Report the actual native output.
 3. `Launch-Windows.cmd` — run the shared GUI in remote-only mode, with a diagnostic console. Test source first.
-4. `Build-Portable-Windows.cmd` — build the single-file, windowed executable. It refuses to overwrite an existing output. The result should be `dist\MerVLAN-Tools-v0.026.exe`. The script retrieves PyInstaller into the same local build environment. Test the resulting EXE separately; a source pass does not prove a frozen build works.
+4. `Build-Portable-Windows.cmd` — build the single-file, windowed executable. It refuses to overwrite an existing output. The result should be `dist\MerVLAN-Tools-v0.027.exe`. The script retrieves PyInstaller into the same local build environment. Test the resulting EXE separately; a source pass does not prove a frozen build works.
 
 The executable is unsigned and has no installer. It bundles Python/Qt, extracts its runtime into a temporary directory, and uses the selected portable or system Windows OpenSSH Client. It is not a dependency-free or zero-persistence program. Python/PySide6/PyInstaller are not required on an end-user machine once the executable is built. An external Windows OpenSSH runtime remains required; no SSH binaries are bundled in this release. Do not disable OS security controls to run it. Do not distribute an unqualified EXE.
 
 ## First connection
 
-Use the matching v0.026 Ubuntu host to exercise all current capabilities. The Ubuntu GUI can remain closed. Older protocol-1 hosts offer their advertised subset. In the Windows saved-workspace chooser, Add connection. Enter the actual reachable Ubuntu IP/hostname, SSH port, user and **absolute Ubuntu toolkit directory**, not a Windows path. Generate a fresh client identity or select an existing one. Keep keys on the client in a private user-owned NTFS directory (default is the Windows user's `.ssh` directory). Never send the private key to Ubuntu or include it in support logs. Copy the complete setup command from the editor, paste it once into the trusted Ubuntu console under the target account, then compare and confirm the exact independently obtained host fingerprint in the wizard. Test connection and Connect. No manual fingerprint insertion into a second command is required. Existing pins are never silently replaced. OpenSSH key permissions must be accepted by native OpenSSH; Windows ACL behavior is not yet qualified. Don't loosen ACLs or disable verification.
+Use the matching v0.027 Ubuntu host to exercise all current capabilities. The Ubuntu GUI can remain closed. Older protocol-1 hosts offer their advertised subset. In the Windows saved-workspace chooser, Add connection. Enter the actual reachable Ubuntu IP/hostname, SSH port, user and **absolute Ubuntu toolkit directory**, not a Windows path. Generate a fresh client identity or select an existing one. Keep keys on the client in a private user-owned NTFS directory (default is the Windows user's `.ssh` directory). Never send the private key to Ubuntu or include it in support logs. Copy the complete setup command from the editor, paste it once into the trusted Ubuntu console under the target account, then compare and confirm the exact independently obtained host fingerprint in the wizard. Test connection and Connect. No manual fingerprint insertion into a second command is required. Existing pins are never silently replaced. OpenSSH key permissions must be accepted by native OpenSSH; Windows ACL behavior is not yet qualified. Don't loosen ACLs or disable verification.
 
 Check workspace identity, archive list, sorting, copy path, Light verification against current source, optional reviewed unique-output archive creation, disconnect and reconnect, cancel, exit, and saved profile reuse after restarting. Check the actual EXE opens with the Service Link icon and no SSH console popups. Repeat the connection with the EXE; run from another directory if convenient. Verify local Ubuntu still sees the same created archive. Exercise the individually opted-in host operations listed in the [acceptance checklist](DAILY-ACCEPTANCE.md). Remote deletion and complete private folder backup remain unavailable.
 
@@ -43,20 +43,20 @@ The executable may be moved independently of application state. Saved server pro
 
 The Ubuntu OpenSSH server is the listening service. On authentication, the client launches `tools.sh remote-session` using the selected Ubuntu toolkit directory. The toolkit session is a foreground child of SSH and exits on session closure; it is **not a daemon**. An open Ubuntu desktop is unnecessary. For availability after reboot, the existing Ubuntu SSH service must be enabled/available and the toolkit directory, account and storage accessible; no MerVLAN Tools boot service is required. No boot registration is performed by this package. An optional Ubuntu desktop login entry is independent of headless service availability.
 
-### v0.026 development preview
+### v0.027 development preview
 
-`Build-Portable-Windows.cmd` targets `dist\MerVLAN-Tools-v0.026.exe`.
+`Build-Portable-Windows.cmd` targets `dist\MerVLAN-Tools-v0.027.exe`.
 The shared client runs router operations through the Ubuntu host. Native
 Windows startup, ACL and frozen qualification for this candidate are deferred
 to the final Windows stage. Existing saved Ubuntu trust and identity paths
 remain reusable.
 
-For v0.026 test plans update the Ubuntu toolkit and Windows client together.
+For v0.027 test plans update the Ubuntu toolkit and Windows client together.
 See [Tests and recovery](ROUTER-TEST-PLAN.md). The optional Router Actions restart permission
 is new. Before returning to an older client, clear it and save the connection
-using v0.026, or keep a separate connection profile for v0.026.
+using v0.027, or keep a separate connection profile for v0.027.
 
-For the v0.026 workflow use matching Ubuntu and Windows source folders.
+For the v0.027 workflow use matching Ubuntu and Windows source folders.
 Point the saved Ubuntu toolkit path at the extracted source directory and reconnect.
 Git inspection runs on Ubuntu with private artifact permission. Read
 [Deployment](DEPLOYMENT.md) before enabling follow-up operations.

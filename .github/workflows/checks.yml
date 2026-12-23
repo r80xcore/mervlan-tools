@@ -34,7 +34,7 @@ jobs:
         run: python -m unittest discover -s tests -p test_icon022.py -v
 
   development-source:
-    if: github.event_name == 'push' && github.repository == 'r80xcore/mervlan-tools' && github.ref == 'refs/tags/v0.026'
+    if: github.event_name == 'push' && github.repository == 'r80xcore/mervlan-tools' && github.ref == 'refs/tags/v0.027'
     needs: [fixtures, windows-icon]
     runs-on: ubuntu-24.04
     permissions:
@@ -45,13 +45,13 @@ jobs:
           persist-credentials: false
       - name: Package tagged development source
         run: |
-          git archive --format=zip --prefix=MerVLAN-Tools-v0.026/ -o MerVLAN-Tools-v0.026-source.zip HEAD
-          sha256sum MerVLAN-Tools-v0.026-source.zip > SHA256SUMS
+          git archive --format=zip --prefix=MerVLAN-Tools-v0.027/ -o MerVLAN-Tools-v0.027-source.zip HEAD
+          sha256sum MerVLAN-Tools-v0.027-source.zip > SHA256SUMS
       - name: Publish development prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.026 --verify-tag --prerelease \
-            --title "MerVLAN Tools v0.026 · Development only" \
+          gh release create v0.027 --verify-tag --prerelease \
+            --title "MerVLAN Tools v0.027 · Development only" \
             --notes "For MerVLAN development and maintenance only. Regular users should not install or run this toolkit. Live operations can replace router files and interrupt network access. GPLv3 source only. No end-user support." \
-            MerVLAN-Tools-v0.026-source.zip SHA256SUMS
+            MerVLAN-Tools-v0.027-source.zip SHA256SUMS

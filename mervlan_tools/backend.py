@@ -347,7 +347,7 @@ class LocalBackend:
         return Deployment(config, root, RouterFiles(self._router_settings(config), role), protected)
 
     def compare_deployment(self, config, role):
-        return self._deployment(config, role).compare(include_versions=True)
+        return self._live_operation(config, role).compare(include_versions=True)
 
     def review_router_settings(self, config, migrate=False):
         from .router_settings import review
@@ -358,6 +358,12 @@ class LocalBackend:
         return save(self._deployment(config, 'MAIN'), review, changes, disable_auto_sync)
 
     def diff_deployment(self, config, role, key):
+        from . import deployment
+        if key == deployment.SETTINGS:
+            import json
+            row = self._live_operation(config, role).compare([key])['rows'][0]
+            return {'diff': '--- MAIN settings\n+++ Merged settings\n' +
+                    json.dumps(row['migration'], indent=2), 'truncated': False}
         return self._deployment(config, role).diff(key)
 
     def plan_deployment(self, config, role, mode, keys):

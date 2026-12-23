@@ -1,4 +1,4 @@
-# Application logging in v0.026
+# Application logging in v0.027
 
 Open **Logging and support…** from the SSH chooser, startup chooser or
 workspace sidebar. You can review local logs even when SSH is unavailable.

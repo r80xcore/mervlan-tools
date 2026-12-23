@@ -1,2 +1,2 @@
 """MerVLAN Tools."""
-VERSION = '0.026'
+VERSION = '0.027'

@@ -588,6 +588,12 @@ class Window(QMainWindow):
 
     @staticmethod
     def deployment_row_note(row):
+        if row.get('migration'):
+            return 'Merge existing MAIN values into the checkout template. Double-click to review keys.'
+        if row.get('create'):
+            return 'New checkout file. Creation requires a confirmed missing destination.'
+        if row['local'].get('reason'):
+            return row['local']['reason']
         if row.get('eligible'):
             return ''
         live = row['remote']
@@ -1329,18 +1335,41 @@ class Window(QMainWindow):
         from .router_settings_gui import RouterSettingsDialog
         writable = not self.remote or self.backend.supports('router.settings-save')
         dialog = RouterSettingsDialog(self, review, writable)
+        if self.remote and not (self.backend.supports('router.action') and self.backend.supports('router.action-status')):
+            dialog.sync_after.setEnabled(False)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             changes = dialog.changes()
             disable_sync = dialog.disable_sync.isChecked()
-            self.pending_operation = ('Saving reviewed MAIN settings',
-                    lambda: self.backend.save_router_settings(self.config, {'id': review['id']}, changes, disable_sync),
-                    self.show_router_settings_saved)
+            sync = dialog.sync_after.isChecked()
+            paths = sorted(changes)
+            if disable_sync != review['disable_auto_sync']:
+                paths.append('General.AUTO_SYNC_SETTINGS')
+            prompt = 'Back up and save MAIN settings?\n\n' + '\n'.join(paths)
+            if sync:
+                prompt += '\n\nDistribute settings only to configured nodes after verification.'
+            if not self.confirm_operation('Save MAIN settings?', prompt, {'target':review['target'], 'fields':paths}):
+                return
+            def save(progress):
+                from .deploy_run import identity, sync_nodes
+                result = self.backend.save_router_settings(self.config, {'id': review['id']}, changes, disable_sync)
+                if sync and result['status'] == 'verified':
+                    try:
+                        sync_nodes(self.backend,self.config,identity(review['target']),progress,{},self.journal.checkpoint,'sync-settings')
+                        result['settings_sync'] = 'Complete · reported by MAIN'
+                    except Exception as exc:
+                        result['sync_error'] = str(exc)
+                return result
+            self.pending_operation = ('Saving reviewed MAIN settings', save, self.show_router_settings_saved, True)
 
     def show_router_settings_saved(self, result):
         status = result['status']
         if status == 'verified':
             self.footer.setText('MAIN settings saved and verified')
-            QMessageBox.information(self, 'MAIN settings saved', 'Private Ubuntu backup ' + result['backup_id'])
+            note = 'Private Ubuntu backup ' + result['backup_id']
+            if 'sync_error' in result:
+                QMessageBox.warning(self, 'MAIN saved · sync incomplete', note+'\n'+result['sync_error'])
+            else:
+                QMessageBox.information(self, 'MAIN settings saved', note+'\n'+result.get('settings_sync',''))
         elif status == 'unchanged':
             self.footer.setText('MAIN settings unchanged')
         else:
@@ -1409,7 +1438,7 @@ class Window(QMainWindow):
                 if op == 'select':
                     ready = selected or self.deploy_fixture
                 if op == 'deployment.plan':
-                    ready = ready and bool(checked)
+                    ready = ready and bool(checked) and 'settings/settings.json' not in self.checked_deployment_keys()
                     control.setText(f'Review {checked} checked file(s)…' if checked else 'Review checked files…')
                 if op == 'deployment.backup':
                     ready = ready and self.deploy_review is not None
@@ -1440,7 +1469,7 @@ class Window(QMainWindow):
             writable = not self.remote or self.backend.supports('deployment.live-apply')
             for control, ready in ((self.deploy_replace_live, selected and checked > 0),
                                    (self.deploy_restore_live, True),
-                                   (self.deploy_alternate, selected and checked == 1)):
+                                   (self.deploy_alternate, selected and checked == 1 and 'settings/settings.json' not in self.checked_deployment_keys())):
                 control.setEnabled(not busy and pinned and writable and ready and not getattr(getattr(self,'router_actions_page',None),'action',None))
                 control.setToolTip(
                     'Enable live file replacement in the saved connection and reconnect.' if not writable else

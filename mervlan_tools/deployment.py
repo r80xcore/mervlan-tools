@@ -287,7 +287,7 @@ def review_originals(config, repo, backup_id):
         path = Deployment(config, repo, None).verify_backup(plan, backup_id)
         originals = []
         for index, row in enumerate(plan['rows']):
-            source, destination = mapping(row['key'])
+            source, destination = live_mapping(row['key'])
             if (source, destination) != (row['source'], row['destination']):
                 raise core.Refusal('Backup contains a path outside the reviewed mapping.')
             meta = row['remote']
@@ -297,6 +297,20 @@ def review_originals(config, repo, backup_id):
         raise core.Refusal('Verified original-file backup is unavailable.') from exc
     return {'id': backup_id, 'plan_id': plan['id'], 'target': plan['target'], 'originals': originals,
             'status': 'verified-originals', 'live_restore': False}
+
+
+SETTINGS = 'settings/settings.json'
+
+
+def extension(key):
+    return key not in MODES and bool(re.fullmatch(
+        r'(?:(?:functions|settings|templates)/[A-Za-z0-9_-]+[.]sh|www/[A-Za-z0-9_-]+[.](?:js|css|html))', key))
+
+
+def live_mapping(key):
+    if key == SETTINGS or extension(key):
+        return key, CANONICAL + '/' + key
+    return mapping(key)
 
 
 def mapping(key):
@@ -337,7 +351,7 @@ class Deployment:
             return {'state': 'protected'}
         try:
             metadata, data = regular(self.root, source)
-            if source == SELFTEST:
+            if source == SELFTEST or extension(source):
                 inspect_candidate_bytes(data)
             if include_versions:
                 head = data[:8192].decode('ascii', errors='replace')
@@ -369,34 +383,67 @@ class Deployment:
 
     def compare(self, keys=None, *, include_versions=False):
         optional = {}
+        inventory = keys is None
+        extra = set()
+        discovered = set()
+        if self.live:
+            names, _ = core.git(self.root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard',
+                                '--', 'functions', 'settings', 'templates', 'www')
+            discovered = set(names.split('\0'))
+            extra = {name for name in discovered if extension(name) or name == SETTINGS}
+            if self.router.target['role'] != 'MAIN':
+                extra.discard(SETTINGS)
         if keys is None:
-            keys = [*MODES, PREVIEW]
+            keys = [*MODES, PREVIEW, *sorted(extra)]
             optional[SELFTEST] = self._local(SELFTEST, set(), include_versions)
             if optional[SELFTEST]['state'] != 'file':
                 keys.remove(SELFTEST)
-        if (not isinstance(keys, list) or not keys or len(keys) > len(MODES) + 1
+        if (not isinstance(keys, list) or not keys or len(keys) > len(MODES) + 1 + len(extra)
                 or any(not isinstance(key, str) for key in keys) or len(set(keys)) != len(keys)):
             raise core.Refusal('Choose distinct mapped files.')
-        mapped = [mapping(key) for key in keys]
+        mapped = [live_mapping(key) if key in extra else mapping(key) for key in keys]
         checkout = core.repo_info(self.root)
         tracked, _ = core.git(self.root, 'ls-files', '-z', '--', *MODES)
-        tracked = set(tracked.split('\0'))
+        tracked = set(tracked.split('\0')) | extra
         destinations = [destination for _, destination in mapped]
         remote = (self.router.inspect(destinations, include_versions=True) if include_versions
                   else self.router.inspect(destinations))
         rows = []
         for key, (source, destination) in zip(keys, mapped):
-            local = optional.get(source) or self._local(source, tracked, include_versions)
+            live = remote[destination]
+            allowed = tracked
+            if self.live and live['state'] == 'absent' and source in discovered:
+                allowed = tracked | {source}
+            local = optional.get(source) or self._local(source, allowed, include_versions)
             if self.alternate and local['state'] == 'file':
                 local = {**local, 'size': len(self.alternate['data']), 'sha256': digest(self.alternate['data'])}
-            live = remote[destination]
-            mode = MODES[source]
+            migration = None
+            if extension(key) and live['state'] != 'absent':
+                if inventory:
+                    continue
+                raise core.Refusal('Additional checkout files can only create missing destinations.')
+            if key == SETTINGS:
+                from . import settings_merge
+                try:
+                    candidate, migration = settings_merge.candidate(self, live)
+                    local = describe(candidate, live['mode'], live['uid'], live['gid'])
+                except (OSError, KeyError, core.Refusal) as exc:
+                    if not inventory:
+                        raise core.Refusal(str(exc)) from exc
+                    local = {'state': 'protected', 'reason': str(exc)}
+            mode = MODES.get(source, 0o755 if source.startswith('functions/') else 0o644)
+            if key == SETTINGS:
+                mode = live.get('mode', 0o644)
             eligible = ((self.live or self.router.target['role'] == 'MAIN') and local['state'] == 'file'
                         and (live['state'] == 'absent' or live['state'] == 'file'
                              and {'uid', 'gid', 'mode'} <= live.keys()))
             rows.append({'key': key, 'source': source, 'destination': destination,
                          'local': local, 'remote': live, 'mode': mode, 'eligible': eligible,
                          'status': comparison_status(local, live, mode)})
+            if migration:
+                rows[-1]['migration'] = migration
+            if self.live and live['state'] == 'absent' and key not in (PREVIEW, SETTINGS):
+                rows[-1]['create'] = True
         if checkout != core.repo_info(self.root):
             raise core.Refusal('Checkout identity changed during comparison.')
         return {'checkout': checkout, 'target': self.router.target, 'rows': rows, 'activation_gates': GATES}
@@ -443,6 +490,8 @@ class Deployment:
                 raise core.Refusal('Public preview planning requires the qualified maintenance manifest.')
         plan = self.compare(keys)
         rows = plan['rows']
+        if self.alternate and any(row.get('create') for row in rows):
+            raise core.Refusal('New files must come directly from the checkout.')
         if not all(row['eligible'] for row in rows) or not plan['target']['fingerprint']:
             raise core.Refusal('A plan requires a pinned eligible router and exact original metadata or confirmed absence.')
         if sum(row[side].get('size', 0) for row in rows for side in ('local', 'remote')) > MAX_BYTES:
@@ -456,7 +505,7 @@ class Deployment:
             from . import boot_recovery
             token = boot_recovery.review(self.router, keys)
             if token:
-                if self.alternate:
+                if self.alternate or any(r.get('create') for r in rows):
                     raise core.Refusal('Failed-boot recovery requires the selected checkout files.')
                 plan['boot_recovery'] = token
         plan['id'] = digest(encode(plan))
@@ -480,7 +529,13 @@ class Deployment:
         path = Path(tempfile.mkdtemp(prefix='backup-', dir=folder))
         write_new(path / 'intent.json', encode({'id': path.name, 'plan_id': reviewed, 'plan': plan}))
         for index, row in enumerate(plan['rows']):
-            candidate = self.alternate['data'] if self.alternate else regular(self.root, row['source'])[1]
+            if row['key'] == SETTINGS:
+                from .settings_merge import candidate as merge_settings
+                candidate, summary = merge_settings(self, row['remote'])
+                if summary != row['migration']:
+                    raise core.Refusal('Settings template changed since review.')
+            else:
+                candidate = self.alternate['data'] if self.alternate else regular(self.root, row['source'])[1]
             self._capture(path, f'candidate-{index}', candidate, row['local'])
             if row['remote']['state'] == 'file':
                 original = self.router.read(row['destination'], row['remote'])
